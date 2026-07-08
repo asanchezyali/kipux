@@ -235,11 +235,117 @@ pub async fn accounts(pool: &PgPool, project_id: Uuid) -> Result<Vec<Account>, s
 
 pub async fn categories(pool: &PgPool, project_id: Uuid) -> Result<Vec<Category>, sqlx::Error> {
     sqlx::query_as::<_, Category>(
-        "SELECT key, name, icon, color, kind FROM categories WHERE project_id = $1",
+        "SELECT key, name, icon, color, kind FROM categories WHERE project_id = $1 ORDER BY kind DESC, name",
     )
     .bind(project_id)
     .fetch_all(pool)
     .await
+}
+
+pub async fn create_account(
+    pool: &PgPool,
+    project_id: Uuid,
+    name: &str,
+    kind: &str,
+    icon: &str,
+    initial: rust_decimal::Decimal,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO accounts (project_id, name, kind, icon, balance, sort)
+         VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(max(sort), 0) + 1 FROM accounts WHERE project_id = $1))",
+    )
+    .bind(project_id)
+    .bind(name)
+    .bind(kind)
+    .bind(icon)
+    .bind(initial)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Delete an account — only if it has no transactions. Returns false otherwise.
+pub async fn delete_account(
+    pool: &PgPool,
+    project_id: Uuid,
+    account_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "DELETE FROM accounts WHERE id = $1 AND project_id = $2
+         AND NOT EXISTS (SELECT 1 FROM transactions WHERE account_id = $1)",
+    )
+    .bind(account_id)
+    .bind(project_id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Create a category with a unique slug key derived from `name`.
+pub async fn create_category(
+    pool: &PgPool,
+    project_id: Uuid,
+    name: &str,
+    icon: &str,
+    color: &str,
+    kind: &str,
+) -> Result<(), sqlx::Error> {
+    let base = slugify(name);
+    let mut key = base.clone();
+    let mut n = 2;
+    while sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM categories WHERE project_id = $1 AND key = $2)",
+    )
+    .bind(project_id)
+    .bind(&key)
+    .fetch_one(pool)
+    .await?
+    {
+        key = format!("{base}{n}");
+        n += 1;
+    }
+    sqlx::query(
+        "INSERT INTO categories (project_id, key, name, icon, color, kind) VALUES ($1,$2,$3,$4,$5,$6)",
+    )
+    .bind(project_id)
+    .bind(&key)
+    .bind(name)
+    .bind(icon)
+    .bind(color)
+    .bind(kind)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Delete a category — only if unused by transactions. Returns false otherwise.
+pub async fn delete_category(
+    pool: &PgPool,
+    project_id: Uuid,
+    key: &str,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "DELETE FROM categories WHERE project_id = $1 AND key = $2
+         AND NOT EXISTS (SELECT 1 FROM transactions WHERE project_id = $1 AND cat = $2)",
+    )
+    .bind(project_id)
+    .bind(key)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+fn slugify(name: &str) -> String {
+    let s: String = name
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    if s.is_empty() {
+        "cat".to_string()
+    } else {
+        s.chars().take(24).collect()
+    }
 }
 
 pub async fn recent_transactions(

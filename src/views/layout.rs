@@ -23,12 +23,12 @@ const NAV: &[(&str, &str, &str)] = &[
     ("investments", "↗", "Inversiones"),
 ];
 
-const NAV_MUTED: &[(&str, &str)] = &[
-    ("👛", "Cuentas"),
-    ("🎯", "Metas de ahorro"),
-    ("📸", "Recibos"),
-    ("↻", "Recurrentes"),
-    ("📊", "Reportes"),
+const NAV_MUTED: &[(&str, &str, &str)] = &[
+    ("👛", "Cuentas", "/accounts"),
+    ("🎯", "Metas de ahorro", "#"),
+    ("📸", "Recibos", "#"),
+    ("↻", "Recurrentes", "#"),
+    ("📊", "Reportes", "#"),
 ];
 
 fn sidebar(s: &Shell) -> Markup {
@@ -103,8 +103,11 @@ fn sidebar(s: &Shell) -> Markup {
             div style="height:1px;background:var(--line);margin:14px 8px" {}
             div class="eyebrow" style="padding:0 10px 8px" { "Gestión" }
             div style="display:flex;flex-direction:column;gap:2px" {
-                @for (icon, label) in NAV_MUTED {
-                    button style="display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:var(--r-sm);background:transparent;border:none;cursor:pointer;color:var(--tx-2);font-size:12.5px;font-weight:500;text-align:left" {
+                @for (icon, label, href) in NAV_MUTED {
+                    @let active = (*href == "/accounts") && (s.active == "accounts" || s.active == "categories");
+                    @let bg = if active { "var(--surface-3)" } else { "transparent" };
+                    @let col = if active { "var(--tx-0)" } else { "var(--tx-2)" };
+                    a href=(href) style=(format!("display:flex;align-items:center;gap:11px;padding:8px 10px;border-radius:var(--r-sm);background:{bg};color:{col};font-size:12.5px;font-weight:500")) {
                         span style="font-size:13px;width:18px;text-align:center" { (icon) }
                         (label)
                     }

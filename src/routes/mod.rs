@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod dashboard;
 pub mod invites;
+pub mod manage;
 pub mod modals;
 pub mod projects;
 pub mod screens;
@@ -36,6 +37,16 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
         .route("/investments", get(screens::investments))
         .route("/projects", get(screens::projects).post(projects::create))
         .route("/projects/{id}/select", get(projects::select))
+        .route(
+            "/accounts",
+            get(manage::accounts).post(manage::create_account),
+        )
+        .route("/accounts/{id}/delete", post(manage::delete_account))
+        .route(
+            "/categories",
+            get(manage::categories).post(manage::create_category),
+        )
+        .route("/categories/{key}/delete", post(manage::delete_category))
         .route("/modals/quick-add", get(modals::quick_add))
         .route("/modals/new-project", get(modals::new_project))
         .route("/modals/invite", get(invites::modal))
