@@ -25,6 +25,8 @@ pub struct CreateTx {
     concept: String,
     #[serde(default)]
     account_id: String,
+    #[serde(default)]
+    kind: String,
 }
 
 /// Parse a COP amount string ("184.300", "$1.650.000") into an integer Decimal.
@@ -77,21 +79,28 @@ pub async fn create(
         return render_err("Selecciona una cuenta.");
     };
 
+    let income = f.kind.trim() == "income";
     let descr = match f.concept.trim() {
+        "" if income => "Ingreso".to_string(),
         "" => "Transacción".to_string(),
         d => d.to_string(),
     };
-    let cat = match f.cat.trim() {
-        "" => categories
-            .iter()
-            .find(|c| c.key != "ingreso")
-            .map(|c| c.key.clone())
-            .unwrap_or_default(),
-        c => c.to_string(),
+    // Income → positive amount and the income category; expense → negative + picked category.
+    let (signed, cat) = if income {
+        (amount, "ingreso".to_string())
+    } else {
+        let cat = match f.cat.trim() {
+            "" => categories
+                .iter()
+                .find(|c| c.key != "ingreso")
+                .map(|c| c.key.clone())
+                .unwrap_or_default(),
+            c => c.to_string(),
+        };
+        (-amount, cat)
     };
 
-    // Quick-add records expenses → stored as a negative amount.
-    match db::create_transaction(pool, project.id, user.id, &cat, &descr, account_id, -amount).await
+    match db::create_transaction(pool, project.id, user.id, &cat, &descr, account_id, signed).await
     {
         Ok(true) => hx_redirect("/transactions"),
         Ok(false) => render_err("La cuenta no pertenece al proyecto."),

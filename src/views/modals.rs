@@ -36,10 +36,15 @@ pub fn quick_add(
                 form hx-post="/transactions" hx-target="#modal-root" hx-swap="innerHTML" {
                     input type="hidden" name="csrf" value=(csrf);
                     input type="hidden" name="cat" id="qa-cat-input" value=(first_cat);
+                    input type="hidden" name="kind" id="qa-kind-input" value="expense";
                     // body
                     div style="padding:22px;display:flex;flex-direction:column;gap:16px" {
                         @if let Some(e) = error {
                             div style="background:color-mix(in oklab, var(--neg) 12%, var(--surface-0));border:1px solid color-mix(in oklab, var(--neg) 32%, var(--line));color:var(--neg);padding:9px 12px;border-radius:9px;font-size:12.5px" { (e) }
+                        }
+                        div class="seg" style="align-self:flex-start" {
+                            button type="button" class="seg-btn" data-pick="qa-kind" data-val="expense" data-selected { "Gasto" }
+                            button type="button" class="seg-btn" data-pick="qa-kind" data-val="income" { "Ingreso" }
                         }
                         div style="display:flex;flex-direction:column;gap:7px" {
                             span class="eyebrow" { "Monto" }

@@ -27,11 +27,9 @@ document.addEventListener("click", function (e) {
 
   const val = pick.getAttribute("data-val");
 
-  // Quick-add: reflect the chosen category into the hidden form field.
-  if (group === "qa-cat") {
-    const inp = scope.querySelector("#qa-cat-input");
-    if (inp) inp.value = val;
-  }
+  // Reflect the choice into a hidden form field named `#<group>-input`, if present.
+  const hidden = scope.querySelector("#" + group + "-input");
+  if (hidden) hidden.value = val;
 
   // New-project live preview
   if (group === "np-icon") {

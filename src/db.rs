@@ -95,8 +95,9 @@ pub async fn all_transactions(pool: &PgPool, project_id: Uuid) -> Result<Vec<Tx>
     .await
 }
 
-/// Insert an expense/income. Amount is signed (negative = expense). The account
-/// must belong to the project (enforced by the SELECT guard) — returns false if not.
+/// Insert an expense/income and write the signed amount through to the account
+/// and project balances, atomically. Amount is signed (negative = expense). The
+/// account must belong to the project — returns false if not.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_transaction(
     pool: &PgPool,
@@ -107,6 +108,8 @@ pub async fn create_transaction(
     account_id: Uuid,
     amount: rust_decimal::Decimal,
 ) -> Result<bool, sqlx::Error> {
+    let mut txn = pool.begin().await?;
+
     let res = sqlx::query(
         "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, occurred_at, occurred_label, sort)
          SELECT $1, $2, $3, a.id, $5, $6, now(),
@@ -120,9 +123,27 @@ pub async fn create_transaction(
     .bind(account_id)
     .bind(user_id)
     .bind(amount)
-    .execute(pool)
+    .execute(&mut *txn)
     .await?;
-    Ok(res.rows_affected() > 0)
+
+    if res.rows_affected() == 0 {
+        txn.rollback().await?;
+        return Ok(false);
+    }
+
+    sqlx::query("UPDATE accounts SET balance = balance + $1 WHERE id = $2")
+        .bind(amount)
+        .bind(account_id)
+        .execute(&mut *txn)
+        .await?;
+    sqlx::query("UPDATE projects SET balance = balance + $1 WHERE id = $2")
+        .bind(amount)
+        .bind(project_id)
+        .execute(&mut *txn)
+        .await?;
+
+    txn.commit().await?;
+    Ok(true)
 }
 
 /// Count of a project's transactions (for the header).
