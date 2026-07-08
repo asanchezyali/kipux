@@ -64,7 +64,7 @@ pub async fn recent_transactions(
         "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag
          FROM transactions
          WHERE project_id = $1 AND deleted_at IS NULL
-         ORDER BY sort
+         ORDER BY occurred_at DESC
          LIMIT $2",
     )
     .bind(project_id)
@@ -88,10 +88,50 @@ pub async fn all_transactions(pool: &PgPool, project_id: Uuid) -> Result<Vec<Tx>
         "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag
          FROM transactions
          WHERE project_id = $1 AND deleted_at IS NULL
-         ORDER BY sort",
+         ORDER BY occurred_at DESC",
     )
     .bind(project_id)
     .fetch_all(pool)
+    .await
+}
+
+/// Insert an expense/income. Amount is signed (negative = expense). The account
+/// must belong to the project (enforced by the SELECT guard) — returns false if not.
+#[allow(clippy::too_many_arguments)]
+pub async fn create_transaction(
+    pool: &PgPool,
+    project_id: Uuid,
+    user_id: Uuid,
+    cat: &str,
+    descr: &str,
+    account_id: Uuid,
+    amount: rust_decimal::Decimal,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, occurred_at, occurred_label, sort)
+         SELECT $1, $2, $3, a.id, $5, $6, now(),
+                'Hoy, ' || to_char(now() AT TIME ZONE 'America/Bogota', 'HH24:MI'), 0
+         FROM accounts a
+         WHERE a.id = $4 AND a.project_id = $1",
+    )
+    .bind(project_id)
+    .bind(cat)
+    .bind(descr)
+    .bind(account_id)
+    .bind(user_id)
+    .bind(amount)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
+}
+
+/// Count of a project's transactions (for the header).
+pub async fn tx_count(pool: &PgPool, project_id: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM transactions WHERE project_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
     .await
 }
 

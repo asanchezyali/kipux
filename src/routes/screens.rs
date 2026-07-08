@@ -1,18 +1,33 @@
 use std::collections::HashMap;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use maud::Markup;
+use serde::Deserialize;
 
 use crate::auth::AuthSession;
 use crate::db;
+use crate::domain::models::Tx;
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::views::layout::{base, Shell};
 use crate::views::pages;
 
+#[derive(Deserialize, Default)]
+pub struct TxFilters {
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    cat: Option<String>,
+    #[serde(default)]
+    member: Option<String>,
+}
+
 pub async fn transactions(
     auth: AuthSession,
     State(state): State<AppState>,
+    Query(f): Query<TxFilters>,
+    headers: HeaderMap,
 ) -> Result<Markup, AppError> {
     let user = auth
         .user
@@ -22,10 +37,60 @@ pub async fn transactions(
     let members = db::members(pool, project.id).await?;
     let accounts = db::accounts(pool, project.id).await?;
     let categories = db::categories(pool, project.id).await?;
-    let txs = db::all_transactions(pool, project.id).await?;
-    let projects = db::projects_all(pool, user.id).await?;
+    let all = db::all_transactions(pool, project.id).await?;
+    let count = all.len() as i64;
 
-    let content = pages::transactions::render(&project, &categories, &accounts, &members, &txs);
+    let q = f.q.unwrap_or_default();
+    let cat = f.cat.unwrap_or_default();
+    let member = f.member.unwrap_or_default();
+
+    // Filter in Rust (small dataset). cat matches by category name; member by id.
+    let cat_name: HashMap<&str, &str> = categories
+        .iter()
+        .map(|c| (c.key.as_str(), c.name.as_str()))
+        .collect();
+    let ql = q.to_lowercase();
+    let filtered: Vec<Tx> = all
+        .into_iter()
+        .filter(|t| {
+            if !ql.is_empty() && !t.descr.to_lowercase().contains(&ql) {
+                return false;
+            }
+            if !cat.is_empty()
+                && cat != "Todas"
+                && cat_name.get(t.cat.as_str()).copied().unwrap_or("") != cat
+            {
+                return false;
+            }
+            if !member.is_empty() && member != "Todos" && t.who.to_string() != member {
+                return false;
+            }
+            true
+        })
+        .collect();
+
+    // HTMX filter request → return just the table fragment.
+    if headers.contains_key("HX-Request") {
+        return Ok(pages::transactions::table(
+            &categories,
+            &accounts,
+            &members,
+            &filtered,
+        ));
+    }
+
+    let projects = db::projects_all(pool, user.id).await?;
+    let content = pages::transactions::page(
+        &project,
+        count,
+        &categories,
+        &accounts,
+        &members,
+        &filtered,
+        &q,
+        &cat,
+        &member,
+    );
     Ok(base(
         "Transacciones",
         Shell {

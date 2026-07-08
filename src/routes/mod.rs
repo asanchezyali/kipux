@@ -2,6 +2,7 @@ pub mod auth;
 pub mod dashboard;
 pub mod modals;
 pub mod screens;
+pub mod tx;
 
 use axum::http::{header, HeaderValue};
 use axum::routing::get;
@@ -28,7 +29,7 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
     // Everything here requires a logged-in session; unauthenticated → /login.
     let protected = Router::new()
         .route("/", get(dashboard::index))
-        .route("/transactions", get(screens::transactions))
+        .route("/transactions", get(screens::transactions).post(tx::create))
         .route("/budgets", get(screens::budgets))
         .route("/investments", get(screens::investments))
         .route("/projects", get(screens::projects))

@@ -9,8 +9,18 @@ use crate::domain::models::{Account, Category};
 const INPUT: &str = "background:var(--surface-0);color:var(--tx-0);border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:14px;font-family:var(--font-ui);outline:none;width:100%";
 const OVERLAY: &str = "position:fixed;inset:0;background:rgba(0,0,0,0.6);backdrop-filter:blur(4px);display:grid;place-items:center;z-index:40;padding:30px";
 
-/// Quick-add transaction modal (prototype `DesktopQuickAdd`).
-pub fn quick_add(categories: &[Category], accounts: &[Account]) -> Markup {
+/// Quick-add transaction modal (prototype `DesktopQuickAdd`) — a real HTMX form.
+pub fn quick_add(
+    csrf: &str,
+    error: Option<&str>,
+    categories: &[Category],
+    accounts: &[Account],
+) -> Markup {
+    let first_cat = categories
+        .iter()
+        .find(|c| c.key != "ingreso")
+        .map(|c| c.key.as_str())
+        .unwrap_or("");
     html! {
         div data-modal="1" onclick="this.remove()" style=(OVERLAY) {
             div onclick="event.stopPropagation()" class="card screen-enter" style="width:460px;background:var(--surface-1);overflow:hidden" {
@@ -23,47 +33,54 @@ pub fn quick_add(categories: &[Category], accounts: &[Account]) -> Markup {
                         button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-icon btn-ghost" { "✕" }
                     }
                 }
-                // body
-                div style="padding:22px;display:flex;flex-direction:column;gap:16px" {
-                    div style="display:flex;flex-direction:column;gap:7px" {
-                        span class="eyebrow" { "Monto" }
-                        div style="display:flex;align-items:center;gap:8px;background:var(--surface-0);border:1px solid var(--line);border-radius:9px;padding:4px 14px" {
-                            span class="num" style="color:var(--tx-3);font-size:22px" { "$" }
-                            input class="num" value="184.300" style="border:none;background:transparent;font-size:24px;font-weight:600;padding:8px 0;color:var(--tx-0);outline:none;flex:1;width:100%;font-family:var(--font-num)";
-                            span class="chip" { "COP" }
+                form hx-post="/transactions" hx-target="#modal-root" hx-swap="innerHTML" {
+                    input type="hidden" name="csrf" value=(csrf);
+                    input type="hidden" name="cat" id="qa-cat-input" value=(first_cat);
+                    // body
+                    div style="padding:22px;display:flex;flex-direction:column;gap:16px" {
+                        @if let Some(e) = error {
+                            div style="background:color-mix(in oklab, var(--neg) 12%, var(--surface-0));border:1px solid color-mix(in oklab, var(--neg) 32%, var(--line));color:var(--neg);padding:9px 12px;border-radius:9px;font-size:12.5px" { (e) }
                         }
-                    }
-                    div style="display:flex;flex-direction:column;gap:7px" {
-                        span class="eyebrow" { "Concepto" }
-                        input value="Éxito — mercado semanal" style=(INPUT);
-                    }
-                    div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
                         div style="display:flex;flex-direction:column;gap:7px" {
-                            span class="eyebrow" { "Categoría" }
-                            div style="display:flex;gap:6px;flex-wrap:wrap" {
-                                @for (i, c) in categories.iter().filter(|c| c.key != "ingreso").take(6).enumerate() {
-                                    button type="button" title=(c.name) class="pick-cat" data-pick="qa-cat"
-                                        data-selected[i == 0]
-                                        style=(format!("--cc:{}", c.color)) { (c.icon) }
+                            span class="eyebrow" { "Monto" }
+                            div style="display:flex;align-items:center;gap:8px;background:var(--surface-0);border:1px solid var(--line);border-radius:9px;padding:4px 14px" {
+                                span class="num" style="color:var(--tx-3);font-size:22px" { "$" }
+                                input class="num" name="amount" value="184.300" inputmode="numeric" style="border:none;background:transparent;font-size:24px;font-weight:600;padding:8px 0;color:var(--tx-0);outline:none;flex:1;width:100%;font-family:var(--font-num)";
+                                span class="chip" { "COP" }
+                            }
+                        }
+                        div style="display:flex;flex-direction:column;gap:7px" {
+                            span class="eyebrow" { "Concepto" }
+                            input name="concept" value="Éxito — mercado semanal" style=(INPUT);
+                        }
+                        div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
+                            div style="display:flex;flex-direction:column;gap:7px" {
+                                span class="eyebrow" { "Categoría" }
+                                div style="display:flex;gap:6px;flex-wrap:wrap" {
+                                    @for (i, c) in categories.iter().filter(|c| c.key != "ingreso").take(6).enumerate() {
+                                        button type="button" title=(c.name) class="pick-cat" data-pick="qa-cat"
+                                            data-val=(c.key) data-selected[i == 0]
+                                            style=(format!("--cc:{}", c.color)) { (c.icon) }
+                                    }
+                                }
+                            }
+                            div style="display:flex;flex-direction:column;gap:7px" {
+                                span class="eyebrow" { "Cuenta" }
+                                select name="account_id" style=(format!("{INPUT};cursor:pointer")) {
+                                    @for a in accounts { option value=(a.id.to_string()) { (a.name) } }
                                 }
                             }
                         }
-                        div style="display:flex;flex-direction:column;gap:7px" {
-                            span class="eyebrow" { "Cuenta" }
-                            select style=(format!("{INPUT};cursor:pointer")) {
-                                @for a in accounts { option value=(a.id.to_string()) { (a.name) } }
-                            }
+                        label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx-1);cursor:pointer;margin-top:4px" {
+                            input type="checkbox" style="accent-color:var(--accent)";
+                            "Dividir con Andrés (50/50)"
                         }
                     }
-                    label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx-1);cursor:pointer;margin-top:4px" {
-                        input type="checkbox" style="accent-color:var(--accent)";
-                        "Dividir con Andrés (50/50)"
+                    // footer
+                    div style="padding:16px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end" {
+                        button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-ghost" { "Cancelar" }
+                        button type="submit" class="btn btn-white" { "Guardar transacción" }
                     }
-                }
-                // footer
-                div style="padding:16px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end" {
-                    button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-ghost" { "Cancelar" }
-                    button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-white" { "Guardar transacción" }
                 }
             }
         }

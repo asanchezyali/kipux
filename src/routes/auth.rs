@@ -9,10 +9,10 @@ use crate::state::AppState;
 use crate::views::layout::base_public;
 use crate::views::pages::auth as auth_pages;
 
-const CSRF_KEY: &str = "csrf";
+pub(crate) const CSRF_KEY: &str = "csrf";
 
 /// Get-or-create a per-session CSRF token.
-async fn csrf_token(session: &Session) -> String {
+pub(crate) async fn csrf_token(session: &Session) -> String {
     if let Ok(Some(t)) = session.get::<String>(CSRF_KEY).await {
         return t;
     }
