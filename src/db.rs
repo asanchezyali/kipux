@@ -10,6 +10,91 @@ use crate::domain::models::{
     Account, Budget, Category, Investment, Member, Project, ProjectCard, Tx,
 };
 
+/// Invite lookup result (with computed expiry/accepted flags).
+#[derive(sqlx::FromRow)]
+pub struct InviteInfo {
+    pub project_id: Uuid,
+    pub project_name: String,
+    pub role: String,
+    pub expired: bool,
+    pub accepted: bool,
+}
+
+pub async fn create_invite(
+    pool: &PgPool,
+    project_id: Uuid,
+    created_by: Uuid,
+    role: &str,
+    token: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO project_invites (project_id, role, token, expires_at, created_by)
+         VALUES ($1, $2, $3, now() + interval '7 days', $4)",
+    )
+    .bind(project_id)
+    .bind(role)
+    .bind(token)
+    .bind(created_by)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn invite_by_token(
+    pool: &PgPool,
+    token: &str,
+) -> Result<Option<InviteInfo>, sqlx::Error> {
+    sqlx::query_as::<_, InviteInfo>(
+        "SELECT i.project_id, p.name AS project_name, i.role,
+                (i.expires_at < now()) AS expired,
+                (i.accepted_at IS NOT NULL) AS accepted
+         FROM project_invites i JOIN projects p ON p.id = i.project_id
+         WHERE i.token = $1",
+    )
+    .bind(token)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Accept an invite: add/update membership with the invite's role. Returns the
+/// project id on success, or None if the invite is invalid/expired/used.
+pub async fn accept_invite(
+    pool: &PgPool,
+    token: &str,
+    user_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let mut txn = pool.begin().await?;
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT project_id, role FROM project_invites
+         WHERE token = $1 AND accepted_at IS NULL AND expires_at > now() FOR UPDATE",
+    )
+    .bind(token)
+    .fetch_optional(&mut *txn)
+    .await?;
+
+    let Some((pid, role)) = row else {
+        txn.rollback().await?;
+        return Ok(None);
+    };
+
+    sqlx::query(
+        "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3)
+         ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role",
+    )
+    .bind(pid)
+    .bind(user_id)
+    .bind(&role)
+    .execute(&mut *txn)
+    .await?;
+    sqlx::query("UPDATE project_invites SET accepted_at = now() WHERE token = $1")
+        .bind(token)
+        .execute(&mut *txn)
+        .await?;
+
+    txn.commit().await?;
+    Ok(Some(pid))
+}
+
 /// The role a user holds in a project, if any (owner/editor/viewer).
 pub async fn member_role(
     pool: &PgPool,

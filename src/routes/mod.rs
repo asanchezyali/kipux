@@ -1,12 +1,13 @@
 pub mod auth;
 pub mod dashboard;
+pub mod invites;
 pub mod modals;
 pub mod projects;
 pub mod screens;
 pub mod tx;
 
 use axum::http::{header, HeaderValue};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use axum_login::{login_required, AuthManagerLayer};
 use tower_http::services::ServeDir;
@@ -37,6 +38,10 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
         .route("/projects/{id}/select", get(projects::select))
         .route("/modals/quick-add", get(modals::quick_add))
         .route("/modals/new-project", get(modals::new_project))
+        .route("/modals/invite", get(invites::modal))
+        .route("/invites", post(invites::create))
+        .route("/invite/{token}", get(invites::show))
+        .route("/invite/{token}/accept", post(invites::accept))
         .route_layer(login_required!(Backend, login_url = "/login"));
 
     Router::new()

@@ -120,7 +120,8 @@ fn sidebar(s: &Shell) -> Markup {
                         div style=(format!("margin-left:{}px", if i > 0 { -7 } else { 0 })) { (avatar(m, 26.0)) }
                     }
                 }
-                span style="font-size:11.5px;color:var(--tx-2)" { "+ Invitar" }
+                button hx-get="/modals/invite" hx-target="#modal-root" hx-swap="innerHTML"
+                    style="background:none;border:none;cursor:pointer;font-size:11.5px;color:var(--tx-2);font-weight:600;padding:0" { "+ Invitar" }
             }
             // session / logout
             div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 8px 2px" {

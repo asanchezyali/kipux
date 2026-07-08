@@ -92,6 +92,47 @@ pub fn quick_add(
     }
 }
 
+/// Invite modal — pick a role and generate a shareable link.
+pub fn invite(csrf: &str, role: &str, link: Option<&str>) -> Markup {
+    html! {
+        div data-modal="1" onclick="this.remove()" style=(OVERLAY) {
+            div onclick="event.stopPropagation()" class="card screen-enter" style="width:460px;background:var(--surface-1);overflow:hidden" {
+                div style="padding:18px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center" {
+                    span style="font-size:16px;font-weight:600" { "Invitar colaborador" }
+                    button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-icon btn-ghost" { "✕" }
+                }
+                form hx-post="/invites" hx-target="#modal-root" hx-swap="innerHTML" {
+                    input type="hidden" name="csrf" value=(csrf);
+                    div style="padding:22px;display:flex;flex-direction:column;gap:16px" {
+                        div style="font-size:13px;color:var(--tx-1);line-height:1.5" {
+                            "Genera un enlace de invitación para este proyecto. Quien lo abra e inicie sesión entrará con el rol elegido."
+                        }
+                        div style="display:flex;flex-direction:column;gap:7px" {
+                            span class="eyebrow" { "Rol" }
+                            select name="role" style=(format!("{INPUT};cursor:pointer")) {
+                                option value="editor" selected[role == "editor"] { "Editor — puede registrar" }
+                                option value="viewer" selected[role == "viewer"] { "Lector — solo ver" }
+                            }
+                        }
+                        @if let Some(l) = link {
+                            div style="display:flex;flex-direction:column;gap:7px" {
+                                span class="eyebrow" { "Enlace de invitación" }
+                                input readonly value=(l) onclick="this.select()"
+                                    style=(format!("{INPUT};font-family:var(--font-num);font-size:12.5px"));
+                                div style="font-size:11.5px;color:var(--tx-2)" { "Cópialo y compártelo. Caduca en 7 días." }
+                            }
+                        }
+                    }
+                    div style="padding:16px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end" {
+                        button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-ghost" { "Cerrar" }
+                        button type="submit" class="btn btn-white" { @if link.is_some() { "Regenerar" } @else { "Generar enlace" } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 const PROJ_ICONS: &[&str] = &["🏠", "✈️", "👤", "🚗", "💍", "🏢", "🎓", "🐶"];
 const PROJ_COLORS: &[&str] = &[
     "var(--c-violet)",
