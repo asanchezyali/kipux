@@ -1,6 +1,8 @@
 use axum::extract::State;
 use maud::Markup;
+use tower_sessions::Session;
 
+use crate::access::resolve_project;
 use crate::auth::AuthSession;
 use crate::db;
 use crate::error::AppError;
@@ -8,12 +10,16 @@ use crate::state::AppState;
 use crate::views::layout::{base, Shell};
 use crate::views::pages;
 
-pub async fn index(auth: AuthSession, State(state): State<AppState>) -> Result<Markup, AppError> {
+pub async fn index(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+) -> Result<Markup, AppError> {
     let user = auth
         .user
         .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
     let pool = &state.pool;
-    let project = db::default_project(pool, user.id).await?;
+    let project = resolve_project(&session, pool, user.id).await?;
     let members = db::members(pool, project.id).await?;
     let accounts = db::accounts(pool, project.id).await?;
     let categories = db::categories(pool, project.id).await?;

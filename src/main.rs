@@ -2,6 +2,7 @@
 // later screens (Transactions, Budgets, …). Keep them without dead-code noise.
 #![allow(dead_code)]
 
+mod access;
 mod auth;
 mod db;
 mod domain;

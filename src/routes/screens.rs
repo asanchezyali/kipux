@@ -4,7 +4,9 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use maud::Markup;
 use serde::Deserialize;
+use tower_sessions::Session;
 
+use crate::access::resolve_project;
 use crate::auth::AuthSession;
 use crate::db;
 use crate::domain::models::Tx;
@@ -24,6 +26,7 @@ pub struct TxFilters {
 }
 
 pub async fn transactions(
+    session: Session,
     auth: AuthSession,
     State(state): State<AppState>,
     Query(f): Query<TxFilters>,
@@ -33,7 +36,7 @@ pub async fn transactions(
         .user
         .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
     let pool = &state.pool;
-    let project = db::default_project(pool, user.id).await?;
+    let project = resolve_project(&session, pool, user.id).await?;
     let members = db::members(pool, project.id).await?;
     let accounts = db::accounts(pool, project.id).await?;
     let categories = db::categories(pool, project.id).await?;
@@ -104,12 +107,16 @@ pub async fn transactions(
     ))
 }
 
-pub async fn budgets(auth: AuthSession, State(state): State<AppState>) -> Result<Markup, AppError> {
+pub async fn budgets(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+) -> Result<Markup, AppError> {
     let user = auth
         .user
         .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
     let pool = &state.pool;
-    let project = db::default_project(pool, user.id).await?;
+    let project = resolve_project(&session, pool, user.id).await?;
     let members = db::members(pool, project.id).await?;
     let categories = db::categories(pool, project.id).await?;
     let budgets = db::budgets(pool, project.id).await?;
@@ -130,6 +137,7 @@ pub async fn budgets(auth: AuthSession, State(state): State<AppState>) -> Result
 }
 
 pub async fn investments(
+    session: Session,
     auth: AuthSession,
     State(state): State<AppState>,
 ) -> Result<Markup, AppError> {
@@ -137,7 +145,7 @@ pub async fn investments(
         .user
         .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
     let pool = &state.pool;
-    let project = db::default_project(pool, user.id).await?;
+    let project = resolve_project(&session, pool, user.id).await?;
     let members = db::members(pool, project.id).await?;
     let inv = db::investments(pool, project.id).await?;
     let projects = db::projects_all(pool, user.id).await?;
@@ -157,6 +165,7 @@ pub async fn investments(
 }
 
 pub async fn projects(
+    session: Session,
     auth: AuthSession,
     State(state): State<AppState>,
 ) -> Result<Markup, AppError> {
@@ -164,7 +173,7 @@ pub async fn projects(
         .user
         .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
     let pool = &state.pool;
-    let project = db::default_project(pool, user.id).await?;
+    let project = resolve_project(&session, pool, user.id).await?;
     let members = db::members(pool, project.id).await?;
 
     let all = db::projects_all(pool, user.id).await?;

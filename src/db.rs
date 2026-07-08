@@ -10,6 +10,108 @@ use crate::domain::models::{
     Account, Budget, Category, Investment, Member, Project, ProjectCard, Tx,
 };
 
+/// The role a user holds in a project, if any (owner/editor/viewer).
+pub async fn member_role(
+    pool: &PgPool,
+    project_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT role FROM project_members WHERE project_id = $1 AND user_id = $2")
+        .bind(project_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn project_by_id(pool: &PgPool, id: Uuid) -> Result<Project, sqlx::Error> {
+    sqlx::query_as::<_, Project>(
+        "SELECT id, name, icon, color, currency, balance FROM projects WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Default categories seeded into every new project so quick-add works.
+const DEFAULT_CATS: &[(&str, &str, &str, &str, &str)] = &[
+    ("mercado", "Mercado", "🛒", "var(--c-blue)", "expense"),
+    (
+        "restaurant",
+        "Restaurantes",
+        "🍽",
+        "var(--c-amber)",
+        "expense",
+    ),
+    (
+        "transporte",
+        "Transporte",
+        "🚗",
+        "var(--c-violet)",
+        "expense",
+    ),
+    ("hogar", "Hogar", "🏠", "var(--c-teal)", "expense"),
+    ("ocio", "Ocio", "🎬", "var(--c-pink)", "expense"),
+    ("salud", "Salud", "💊", "var(--c-red)", "expense"),
+    ("servicios", "Servicios", "💡", "var(--c-lime)", "expense"),
+    ("ingreso", "Nómina", "💸", "var(--pos)", "income"),
+];
+
+/// Create a project owned by `owner_id`, with default categories and a cash
+/// account so the app is usable immediately. Returns the new project id.
+pub async fn create_project(
+    pool: &PgPool,
+    owner_id: Uuid,
+    name: &str,
+    icon: &str,
+    color: &str,
+    currency: &str,
+) -> Result<Uuid, sqlx::Error> {
+    let mut txn = pool.begin().await?;
+
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO projects (name, icon, color, currency, balance, spent, budget, role, delta, delta_good, spark, sort)
+         VALUES ($1, $2, $3, $4, 0, 0, 0, 'owner', '', TRUE, '[]',
+                 (SELECT COALESCE(max(sort), 0) + 1 FROM projects))
+         RETURNING id",
+    )
+    .bind(name)
+    .bind(icon)
+    .bind(color)
+    .bind(currency)
+    .fetch_one(&mut *txn)
+    .await?;
+
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')")
+        .bind(id)
+        .bind(owner_id)
+        .execute(&mut *txn)
+        .await?;
+
+    for (key, cname, cicon, ccolor, kind) in DEFAULT_CATS {
+        sqlx::query(
+            "INSERT INTO categories (project_id, key, name, icon, color, kind) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(id)
+        .bind(key)
+        .bind(cname)
+        .bind(cicon)
+        .bind(ccolor)
+        .bind(kind)
+        .execute(&mut *txn)
+        .await?;
+    }
+
+    sqlx::query(
+        "INSERT INTO accounts (project_id, name, kind, icon, balance, sort) VALUES ($1,'Efectivo','cash','👛',0,0)",
+    )
+    .bind(id)
+    .execute(&mut *txn)
+    .await?;
+
+    txn.commit().await?;
+    Ok(id)
+}
+
 /// The current user's default project (first of their memberships, by name).
 pub async fn default_project(pool: &PgPool, user_id: Uuid) -> Result<Project, sqlx::Error> {
     sqlx::query_as::<_, Project>(

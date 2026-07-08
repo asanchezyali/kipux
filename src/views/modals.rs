@@ -113,8 +113,8 @@ const CURRENCIES: &[(&str, &str)] = &[
     ("MXN", "Peso mexicano"),
 ];
 
-/// New-project modal (prototype `NewProjectModal`).
-pub fn new_project() -> Markup {
+/// New-project modal (prototype `NewProjectModal`) — a real HTMX form.
+pub fn new_project(csrf: &str, error: Option<&str>, name: &str) -> Markup {
     html! {
         div data-modal="1" onclick="this.remove()" style=(OVERLAY) {
             div onclick="event.stopPropagation()" class="card screen-enter" style="width:500px;background:var(--surface-1);overflow:hidden" {
@@ -126,62 +126,62 @@ pub fn new_project() -> Markup {
                     button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-icon btn-ghost" { "✕" }
                 }
 
-                div class="scroll" style="padding:22px;display:flex;flex-direction:column;gap:18px;max-height:560px;overflow-y:auto" {
-                    // icon preview + name
-                    div style="display:flex;gap:14px;align-items:center" {
-                        div id="np-preview" style="width:54px;height:54px;border-radius:14px;flex:none;display:grid;place-items:center;font-size:26px;background:color-mix(in oklab, var(--c-violet) 22%, var(--surface-2));border:1px solid color-mix(in oklab, var(--c-violet) 36%, transparent)" { "🏠" }
-                        div style="flex:1" {
-                            span class="eyebrow" style="display:block;margin-bottom:7px" { "Nombre" }
-                            input placeholder="ej. Apartamento, Boda, Negocio…" style=(INPUT);
+                form hx-post="/projects" hx-target="#modal-root" hx-swap="innerHTML" {
+                    input type="hidden" name="csrf" value=(csrf);
+                    input type="hidden" name="icon" id="np-icon-input" value="🏠";
+                    input type="hidden" name="color" id="np-color-input" value="var(--c-violet)";
+                    div class="scroll" style="padding:22px;display:flex;flex-direction:column;gap:18px;max-height:560px;overflow-y:auto" {
+                        @if let Some(e) = error {
+                            div style="background:color-mix(in oklab, var(--neg) 12%, var(--surface-0));border:1px solid color-mix(in oklab, var(--neg) 32%, var(--line));color:var(--neg);padding:9px 12px;border-radius:9px;font-size:12.5px" { (e) }
                         }
-                    }
-                    // icon picker
-                    div {
-                        span class="eyebrow" style="display:block;margin-bottom:9px" { "Icono" }
-                        div style="display:flex;gap:8px;flex-wrap:wrap" {
-                            @for (i, ic) in PROJ_ICONS.iter().enumerate() {
-                                button type="button" class="pick-icon" data-pick="np-icon" data-val=(ic) data-selected[i == 0] { (ic) }
+                        // icon preview + name
+                        div style="display:flex;gap:14px;align-items:center" {
+                            div id="np-preview" style="width:54px;height:54px;border-radius:14px;flex:none;display:grid;place-items:center;font-size:26px;background:color-mix(in oklab, var(--c-violet) 22%, var(--surface-2));border:1px solid color-mix(in oklab, var(--c-violet) 36%, transparent)" { "🏠" }
+                            div style="flex:1" {
+                                span class="eyebrow" style="display:block;margin-bottom:7px" { "Nombre" }
+                                input name="name" value=(name) placeholder="ej. Apartamento, Boda, Negocio…" required autofocus style=(INPUT);
                             }
                         }
-                    }
-                    // color picker
-                    div {
-                        span class="eyebrow" style="display:block;margin-bottom:9px" { "Color" }
-                        div style="display:flex;gap:10px" {
-                            @for (i, c) in PROJ_COLORS.iter().enumerate() {
-                                button type="button" class="pick-color" data-pick="np-color" data-val=(c) data-selected[i == 0] style=(format!("background:{c}")) {}
-                            }
-                        }
-                    }
-                    // currency + template
-                    div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
+                        // icon picker
                         div {
-                            span class="eyebrow" style="display:block;margin-bottom:7px" { "Moneda base" }
-                            select style=(format!("{INPUT};cursor:pointer")) {
-                                @for (code, name) in CURRENCIES { option value=(code) { (code) " · " (name) } }
+                            span class="eyebrow" style="display:block;margin-bottom:9px" { "Icono" }
+                            div style="display:flex;gap:8px;flex-wrap:wrap" {
+                                @for (i, ic) in PROJ_ICONS.iter().enumerate() {
+                                    button type="button" class="pick-icon" data-pick="np-icon" data-val=(ic) data-selected[i == 0] { (ic) }
+                                }
                             }
                         }
+                        // color picker
                         div {
-                            span class="eyebrow" style="display:block;margin-bottom:7px" { "Plantilla" }
-                            select style=(format!("{INPUT};cursor:pointer")) {
-                                @for (t, d) in TEMPLATES { option { (t) " — " (d) } }
+                            span class="eyebrow" style="display:block;margin-bottom:9px" { "Color" }
+                            div style="display:flex;gap:10px" {
+                                @for (i, c) in PROJ_COLORS.iter().enumerate() {
+                                    button type="button" class="pick-color" data-pick="np-color" data-val=(c) data-selected[i == 0] style=(format!("background:{c}")) {}
+                                }
                             }
                         }
-                    }
-                    // invite
-                    div {
-                        span class="eyebrow" style="display:block;margin-bottom:9px" { "Invitar colaboradores" }
-                        div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" {
-                            span class="chip" style="padding-right:6px" { "📧 andres@mail.com · Editor " span style="color:var(--tx-3);margin-left:4px;cursor:pointer" { "✕" } }
-                            input placeholder="email + Enter" style=(format!("{INPUT};width:auto;flex:1;min-width:140px;padding:8px 12px;font-size:13px"));
+                        // currency + template
+                        div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
+                            div {
+                                span class="eyebrow" style="display:block;margin-bottom:7px" { "Moneda base" }
+                                select name="currency" style=(format!("{INPUT};cursor:pointer")) {
+                                    @for (code, cname) in CURRENCIES { option value=(code) { (code) " · " (cname) } }
+                                }
+                            }
+                            div {
+                                span class="eyebrow" style="display:block;margin-bottom:7px" { "Plantilla" }
+                                select name="template" style=(format!("{INPUT};cursor:pointer")) {
+                                    @for (t, d) in TEMPLATES { option { (t) " — " (d) } }
+                                }
+                            }
                         }
-                        div style="font-size:11.5px;color:var(--tx-2);margin-top:8px" { "Cada quien con su rol: propietario, editor o lector." }
+                        div style="font-size:11.5px;color:var(--tx-2)" { "Se crean categorías y una cuenta de efectivo por defecto. Podrás invitar colaboradores luego." }
                     }
-                }
 
-                div style="padding:16px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;align-items:center" {
-                    button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-ghost" { "Cancelar" }
-                    button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-white" { "Crear proyecto" }
+                    div style="padding:16px 22px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;align-items:center" {
+                        button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-ghost" { "Cancelar" }
+                        button type="submit" class="btn btn-white" { "Crear proyecto" }
+                    }
                 }
             }
         }

@@ -81,7 +81,7 @@ pub fn render(
                     @let spark_col = if p.delta_good { "var(--pos)" } else { "var(--neg)" };
                     @let empty: Vec<Member> = Vec::new();
                     @let mem = members.get(&p.id).unwrap_or(&empty);
-                    a href="/" class="card" style=(format!("padding:var(--pad-card);text-align:left;border:1px solid {border};background:var(--surface-1);display:block")) {
+                    a href=(format!("/projects/{}/select", p.id)) class="card" style=(format!("padding:var(--pad-card);text-align:left;border:1px solid {border};background:var(--surface-1);display:block")) {
                         div style="display:flex;align-items:center;gap:13px;margin-bottom:18px" {
                             div style=(format!("width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:22px;background:color-mix(in oklab, {c} 20%, var(--surface-2));border:1px solid color-mix(in oklab, {c} 34%, transparent)", c = p.color)) { (p.icon) }
                             div style="flex:1" {

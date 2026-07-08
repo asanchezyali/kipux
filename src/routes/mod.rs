@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod dashboard;
 pub mod modals;
+pub mod projects;
 pub mod screens;
 pub mod tx;
 
@@ -32,7 +33,8 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
         .route("/transactions", get(screens::transactions).post(tx::create))
         .route("/budgets", get(screens::budgets))
         .route("/investments", get(screens::investments))
-        .route("/projects", get(screens::projects))
+        .route("/projects", get(screens::projects).post(projects::create))
+        .route("/projects/{id}/select", get(projects::select))
         .route("/modals/quick-add", get(modals::quick_add))
         .route("/modals/new-project", get(modals::new_project))
         .route_layer(login_required!(Backend, login_url = "/login"));

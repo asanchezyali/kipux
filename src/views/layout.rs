@@ -58,7 +58,7 @@ fn sidebar(s: &Shell) -> Markup {
                     @for pr in s.projects {
                         @let active = pr.id == p.id;
                         @let bg = if active { "var(--surface-3)" } else { "transparent" };
-                        a href="/" style=(format!("width:100%;display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:var(--r-sm);background:{bg};color:var(--tx-0);text-align:left")) {
+                        a href=(format!("/projects/{}/select", pr.id)) style=(format!("width:100%;display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:var(--r-sm);background:{bg};color:var(--tx-0);text-align:left")) {
                             div style=(format!("width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:15px;background:color-mix(in oklab, {} 22%, var(--surface-3))", pr.color)) { (pr.icon) }
                             div style="flex:1;min-width:0" {
                                 div style="font-size:13px;font-weight:600" { (pr.name) }

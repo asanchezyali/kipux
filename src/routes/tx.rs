@@ -55,7 +55,7 @@ pub async fn create(
         return Redirect::to("/login").into_response();
     };
     let pool = &state.pool;
-    let project = match db::default_project(pool, user.id).await {
+    let project = match crate::access::resolve_project(&session, pool, user.id).await {
         Ok(p) => p,
         Err(_) => return hx_redirect("/"),
     };
