@@ -9,6 +9,8 @@ mod domain;
 mod error;
 mod routes;
 mod state;
+#[cfg(test)]
+mod tests;
 mod views;
 
 use anyhow::Context;

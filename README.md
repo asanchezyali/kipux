@@ -55,41 +55,48 @@ src/
 - The dashboard's `trend` / `byCat` series are curated presentation rollups (they mirror
   the prototype's `data.js`); a later phase replaces them with real aggregate queries.
 
-## Auth (Fase 1)
+## Auth & Projects (Fase 1 — complete)
 Login system with `axum-login` + argon2 (`password-auth`). Every app route is
-gated by `login_required!` and redirects to `/login` when logged out. Sessions
-are held in an in-memory store (see Cargo.toml note — the Postgres session store
-has no release compatible with axum-login 0.18's tower-sessions yet).
+gated by `login_required!` and redirects to `/login` when logged out.
 
 - `GET/POST /login`, `GET/POST /signup`, `GET /logout`
-- CSRF: per-session token embedded in each form, validated on POST
-- Multi-tenancy: queries are scoped to the logged-in user's project memberships
-  (`db::default_project(pool, user_id)`, `db::projects_all(pool, user_id)`)
-- **Demo login:** `valentina@kipux.app` / `finanzas` (passwords for the seeded
-  users are set at startup by `auth::ensure_demo_passwords`)
-- New sign-ups join the shared demo "Hogar" project so the app isn't empty
+- **CSRF**: per-session token embedded in each form, validated on POST
+- **`require_member`** (`src/access.rs`): membership + role check → **403** for non-members
+- **Real projects**: create (`POST /projects`), switch active project
+  (`GET /projects/{id}/select`, stored in the session), seeded with default
+  categories + a cash account
+- **Invites**: `POST /invites` mints a shareable token link; `/invite/{token}`
+  → accept → joins with the invited role (editor/viewer)
+- **Multi-tenancy**: every query is scoped to the logged-in user's memberships
+- **Demo login:** `valentina@kipux.app` / `finanzas`
+- Sessions use an in-memory store (see Cargo.toml note — no `tower-sessions-sqlx-store`
+  release matches axum-login 0.18's tower-sessions; sessions reset on restart)
+
+## Core financiero (Fase 2 — complete)
+- Quick-add persists **gasto / ingreso / transferencia**; balances are written
+  through to accounts + project atomically. Transfers move money between two
+  accounts and are **not** counted as expense.
+- Transactions list with **HTMX filters** (search / category / member) returning
+  the `#tx-table` fragment.
+- **Accounts** CRUD (`/accounts`) and **Categories** CRUD (`/categories`) with
+  delete guards (can't delete something that has movements) — Cuentas in the sidebar.
 
 ## Screens
-- `/` — Dashboard
-- `/transactions` — Transactions (full table; filters are static until the HTMX phase)
-- `/budgets` — Budgets (overview + category cards)
-- `/investments` — Investments (KPIs, area chart, donut, positions)
-- `/projects` — global Projects view (aggregate KPIs + project cards)
+- `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
+- `/projects` — global Projects view · `/accounts` · `/categories`
 
-Sidebar nav links these; the project switcher (the "Hogar ▾" button) opens a
-popover with the project list (balance + active ✓), "Crear proyecto" (new-project
-modal), and "Ver todos los proyectos →" (`/projects`). Toggle/outside-close wired
-in `assets/app.js`.
+The project switcher ("Hogar ▾") opens a popover; "+ Invitar" opens the invite modal.
 
-### Modals (HTMX + Alpine)
-- `GET /modals/quick-add` — new-transaction modal (from "+ Entrada rápida" and Transactions "+ Nueva")
-- `GET /modals/new-project` — new-project modal (from Projects "+ Nuevo proyecto" and the create card)
-
-Loaded on demand via HTMX into `#modal-root`; single-select pickers (category /
-icon / color) are wired by `assets/app.js` via `data-pick` groups; close removes
-the `[data-modal]` overlay.
+## Testing
+Integration tests use `#[sqlx::test]` (each gets a clean, migrated DB):
+```bash
+DATABASE_URL=postgres://kipux:kipux@localhost:5432/kipux cargo test
+```
+Covers: password login, duplicate-email rejection, `require_member` 403, project
+seeding, write-through balances + cross-project rejection, transfer-not-expense,
+and invite→role.
 
 ## Not yet built (follow-ups)
-Monthly Review modal, mobile view + sheets, live filtering / per-project
-switching, form submission (modals are visual only), auth/sessions/CSRF, SSE,
-PWA, deploy.
+Multi-currency `fx_rate_to_base`, category subcategories, email delivery for
+invites, Postgres-backed sessions, Monthly Review modal, mobile view, SSE, PWA,
+deploy. (Fases 3+.)
