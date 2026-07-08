@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kipux-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kipux
+      POSTGRES_PASSWORD: kipux
+      POSTGRES_DB: kipux
+    ports:
+      - "5432:5432"
+    volumes:
+      - kipux-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kipux -d kipux"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  kipux-pgdata:

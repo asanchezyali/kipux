@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+.env
+.env.*
+!.env.example
+Secrets.toml
+*.log
+.DS_Store
+/tailwindcss
+.claude/
