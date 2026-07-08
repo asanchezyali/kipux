@@ -1,0 +1,200 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   Finanzas — Design System (dark, micro1 / Black Orbit-inspired)
+   Ported verbatim from the prototype (Finances/finanzas/styles.css).
+   Paleta casi-negra + mucho aire + data-viz multicolor
+   ============================================================ */
+
+:root {
+  /* surfaces */
+  --bg: #08080a;
+  --surface-0: #0d0d10;
+  --surface-1: #131317;
+  --surface-2: #1a1a20;
+  --surface-3: #222229;
+
+  /* borders */
+  --line: rgba(255, 255, 255, 0.07);
+  --line-2: rgba(255, 255, 255, 0.12);
+  --line-3: rgba(255, 255, 255, 0.20);
+
+  /* text */
+  --tx-0: #f6f6f7;
+  --tx-1: #b6b6be;
+  --tx-2: #7c7c87;
+  --tx-3: #54545d;
+
+  /* brand accent */
+  --accent: #69d58c;
+  --accent-ink: #06140c;
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, transparent);
+
+  /* semantic money */
+  --pos: #5fd08a;
+  --neg: #f4796b;
+  --warn: #f2b955;
+
+  /* categorical data-viz (multicolor like the reference) */
+  --c-blue: #5b8def;
+  --c-amber: #efa53b;
+  --c-violet: #9d7af0;
+  --c-teal: #3ccfc0;
+  --c-red: #ef7272;
+  --c-pink: #ec7bb6;
+  --c-lime: #a7d96c;
+
+  /* radius */
+  --r: 14px;
+  --r-sm: calc(var(--r) * 0.6);
+  --r-pill: 999px;
+
+  /* spacing rhythm */
+  --pad-card: 22px;
+  --gap: 18px;
+
+  --font-ui: "Geist", "Hanken Grotesk", system-ui, -apple-system, sans-serif;
+  --font-num: "Geist Mono", "JetBrains Mono", ui-monospace, monospace;
+
+  --shadow-card: 0 1px 0 rgba(255,255,255,0.03) inset, 0 12px 40px -24px rgba(0,0,0,0.9);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--tx-0);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* density */
+[data-density="compact"] {
+  --pad-card: 16px;
+  --gap: 13px;
+}
+
+/* ---------- typography helpers ---------- */
+.eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--tx-2);
+  font-weight: 600;
+}
+.num { font-family: var(--font-num); font-feature-settings: "tnum" 1; letter-spacing: -0.01em; }
+.pos { color: var(--pos); }
+.neg { color: var(--neg); }
+
+/* ---------- surfaces ---------- */
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; justify-content: center;
+  font-family: var(--font-ui); font-size: 13px; font-weight: 600;
+  padding: 9px 15px; border-radius: var(--r-pill);
+  border: 1px solid transparent; cursor: pointer; white-space: nowrap;
+  transition: background .15s, border-color .15s, transform .05s, color .15s;
+  line-height: 1;
+}
+.btn:active { transform: translateY(1px); }
+.btn-white { background: #fff; color: #0a0a0a; }
+.btn-white:hover { background: #e9e9ea; }
+.btn-ghost { background: transparent; color: var(--tx-0); border-color: var(--line-2); }
+.btn-ghost:hover { border-color: var(--line-3); background: rgba(255,255,255,0.03); }
+.btn-accent { background: var(--accent); color: var(--accent-ink); }
+.btn-accent:hover { filter: brightness(1.07); }
+.btn-icon { padding: 9px; aspect-ratio: 1; }
+
+/* ---------- chips / badges ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 600; padding: 4px 9px;
+  border-radius: var(--r-pill); border: 1px solid var(--line-2);
+  color: var(--tx-1); background: rgba(255,255,255,0.02);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* scrollbars inside frames */
+.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-3) transparent; }
+.scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 99px; }
+.scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* fade-in for screen swaps */
+@keyframes fadeUp { from { transform: translateY(7px); } to { transform: none; } }
+.screen-enter { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .screen-enter { animation: fadeUp .28s ease; }
+}
+
+a { color: inherit; text-decoration: none; }
+button { font: inherit; }
+
+/* voice sheet animations */
+@keyframes pulse { 0% { transform: scale(0.8); opacity: 0.7; } 70% { transform: scale(1.5); opacity: 0; } 100% { opacity: 0; } }
+.pulse { animation: pulse 1.8s ease-out infinite; }
+@keyframes wave { 0%, 100% { height: 6px; } 50% { height: 24px; } }
+.wave { height: 6px; animation: wave 0.9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pulse, .wave, .screen-enter { animation: none !important; } }
+
+/* ---------- app shell (real responsive app, not the prototype's stage) ---------- */
+.app {
+  display: flex;
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+  background: var(--bg);
+}
+.sidebar {
+  width: 230px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px;
+}
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 26px 28px;
+  min-width: 0;
+  position: relative;
+}
+@media (max-width: 860px) {
+  .sidebar { display: none; }
+  .content { padding: 20px 16px; }
+}
+
+/* ---------- modal pickers (toggled via data-selected by app.js) ---------- */
+.pick-cat {
+  width: 38px; height: 38px; border-radius: 10px; font-size: 17px; cursor: pointer;
+  background: color-mix(in oklab, var(--cc) 12%, var(--surface-2));
+  border: 1.5px solid transparent;
+}
+.pick-cat[data-selected] {
+  background: color-mix(in oklab, var(--cc) 24%, var(--surface-2));
+  border-color: var(--cc);
+}
+.pick-icon {
+  width: 40px; height: 40px; border-radius: 10px; font-size: 19px; cursor: pointer;
+  background: var(--surface-0); border: 1px solid var(--line);
+}
+.pick-icon[data-selected] { background: var(--surface-3); border-color: var(--line-3); }
+.pick-color {
+  width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid transparent;
+}
+.pick-color[data-selected] {
+  border-color: var(--tx-0); outline: 1px solid var(--tx-0); outline-offset: 2px;
+}
