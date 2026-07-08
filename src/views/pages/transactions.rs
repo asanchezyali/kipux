@@ -8,7 +8,9 @@ use maud::{html, Markup};
 use uuid::Uuid;
 
 use crate::domain::models::{Account, Category, Member, Project, Tx};
-use crate::views::components::{avatar, cat_dot, flag_badge, money_span, section_head};
+use crate::views::components::{
+    avatar, cat_dot, flag_badge, money_span, section_head, transfer_amount, transfer_dot,
+};
 
 const COLS: &str = "1.8fr 1fr 1fr 0.8fr 1fr";
 
@@ -37,17 +39,17 @@ pub fn table(
                 div style="padding:40px;text-align:center;color:var(--tx-2);font-size:13px" { "Sin resultados" }
             }
             @for (i, t) in txs.iter().enumerate() {
-                @let cat = cat_by_key.get(t.cat.as_str());
+                @let cat = t.cat.as_deref().and_then(|k| cat_by_key.get(k)).copied();
                 @let acc = acc_by_id.get(&t.account_id);
                 @let mem = mem_by_id.get(&t.who);
                 @let border = if i == txs.len() - 1 { "none" } else { "1px solid var(--line)" };
                 div style=(format!("display:grid;grid-template-columns:{COLS};gap:12px;padding:13px 18px;align-items:center;border-bottom:{border}")) {
                     div style="display:flex;align-items:center;gap:11px;min-width:0" {
-                        @if let Some(c) = cat { (cat_dot(c, 32.0)) }
+                        @match cat { Some(c) => (cat_dot(c, 32.0)), None => (transfer_dot(32.0)) }
                         div style="min-width:0" {
                             div style="font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" { (t.descr) }
                             div style="display:flex;gap:6px;margin-top:3px;align-items:center" {
-                                span style="font-size:11px;color:var(--tx-2)" { (cat.map(|c| c.name.as_str()).unwrap_or(&t.cat)) }
+                                span style="font-size:11px;color:var(--tx-2)" { (cat.map(|c| c.name.as_str()).unwrap_or("Transferencia")) }
                                 @if let Some(f) = &t.flag { (flag_badge(f)) }
                             }
                         }
@@ -57,7 +59,9 @@ pub fn table(
                         @if let Some(m) = mem { (avatar(m, 22.0)) span style="font-size:12.5px;color:var(--tx-1)" { (m.name) } }
                     }
                     div class="num" style="font-size:12px;color:var(--tx-2)" { (t.occurred_label) }
-                    div style="text-align:right" { (money_span(t.amount)) }
+                    div style="text-align:right" {
+                        @match cat { Some(_) => (money_span(t.amount)), None => (transfer_amount(t.amount)) }
+                    }
                 }
             }
         }

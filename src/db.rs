@@ -248,7 +248,7 @@ pub async fn recent_transactions(
     limit: i64,
 ) -> Result<Vec<Tx>, sqlx::Error> {
     sqlx::query_as::<_, Tx>(
-        "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag
+        "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag, kind
          FROM transactions
          WHERE project_id = $1 AND deleted_at IS NULL
          ORDER BY occurred_at DESC
@@ -272,7 +272,7 @@ pub async fn budgets(pool: &PgPool, project_id: Uuid) -> Result<Vec<Budget>, sql
 /// All (non-deleted) transactions for a project, most recent first.
 pub async fn all_transactions(pool: &PgPool, project_id: Uuid) -> Result<Vec<Tx>, sqlx::Error> {
     sqlx::query_as::<_, Tx>(
-        "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag
+        "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag, kind
          FROM transactions
          WHERE project_id = $1 AND deleted_at IS NULL
          ORDER BY occurred_at DESC",
@@ -294,12 +294,13 @@ pub async fn create_transaction(
     descr: &str,
     account_id: Uuid,
     amount: rust_decimal::Decimal,
+    kind: &str,
 ) -> Result<bool, sqlx::Error> {
     let mut txn = pool.begin().await?;
 
     let res = sqlx::query(
-        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, occurred_at, occurred_label, sort)
-         SELECT $1, $2, $3, a.id, $5, $6, now(),
+        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, kind, occurred_at, occurred_label, sort)
+         SELECT $1, $2, $3, a.id, $5, $6, $7, now(),
                 'Hoy, ' || to_char(now() AT TIME ZONE 'America/Bogota', 'HH24:MI'), 0
          FROM accounts a
          WHERE a.id = $4 AND a.project_id = $1",
@@ -310,6 +311,7 @@ pub async fn create_transaction(
     .bind(account_id)
     .bind(user_id)
     .bind(amount)
+    .bind(kind)
     .execute(&mut *txn)
     .await?;
 
@@ -326,6 +328,73 @@ pub async fn create_transaction(
     sqlx::query("UPDATE projects SET balance = balance + $1 WHERE id = $2")
         .bind(amount)
         .bind(project_id)
+        .execute(&mut *txn)
+        .await?;
+
+    txn.commit().await?;
+    Ok(true)
+}
+
+/// Record a transfer between two accounts of the same project. Moves `amount`
+/// from → to (project balance unchanged). It is NOT an expense/income. Returns
+/// false if the accounts are invalid, not in the project, or the same.
+pub async fn create_transfer(
+    pool: &PgPool,
+    project_id: Uuid,
+    user_id: Uuid,
+    from_account: Uuid,
+    to_account: Uuid,
+    amount: rust_decimal::Decimal,
+    descr: &str,
+) -> Result<bool, sqlx::Error> {
+    if from_account == to_account {
+        return Ok(false);
+    }
+    // Both accounts must belong to the project.
+    let ok: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM accounts WHERE project_id = $1 AND id IN ($2, $3)",
+    )
+    .bind(project_id)
+    .bind(from_account)
+    .bind(to_account)
+    .fetch_one(pool)
+    .await?;
+    if ok != 2 {
+        return Ok(false);
+    }
+
+    let mut txn = pool.begin().await?;
+    // Transfer transaction row (kind=transfer, no category), on the source account.
+    let tx_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, kind, occurred_at, occurred_label, sort)
+         VALUES ($1, NULL, $2, $3, $4, $5, 'transfer', now(),
+                 'Hoy, ' || to_char(now() AT TIME ZONE 'America/Bogota', 'HH24:MI'), 0)
+         RETURNING id",
+    )
+    .bind(project_id)
+    .bind(descr)
+    .bind(from_account)
+    .bind(user_id)
+    .bind(-amount)
+    .fetch_one(&mut *txn)
+    .await?;
+
+    sqlx::query("INSERT INTO transfers (transaction_id, from_account_id, to_account_id) VALUES ($1, $2, $3)")
+        .bind(tx_id)
+        .bind(from_account)
+        .bind(to_account)
+        .execute(&mut *txn)
+        .await?;
+
+    // Move money; project total is unchanged.
+    sqlx::query("UPDATE accounts SET balance = balance - $1 WHERE id = $2")
+        .bind(amount)
+        .bind(from_account)
+        .execute(&mut *txn)
+        .await?;
+    sqlx::query("UPDATE accounts SET balance = balance + $1 WHERE id = $2")
+        .bind(amount)
+        .bind(to_account)
         .execute(&mut *txn)
         .await?;
 

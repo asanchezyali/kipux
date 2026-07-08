@@ -256,8 +256,24 @@ pub fn segmented(options: &[&str], value: &str) -> Markup {
     }
 }
 
+/// Neutral tile for transfers (no category).
+pub fn transfer_dot(size: f64) -> Markup {
+    let style = format!(
+        "width:{size}px;height:{size}px;border-radius:30%;flex:none;display:grid;place-items:center;\
+         font-size:{fs}px;background:var(--surface-2);border:1px solid var(--line-2);color:var(--tx-1)",
+        fs = size * 0.5,
+    );
+    html! { div style=(style) { "↔" } }
+}
+
+/// Neutral amount for a transfer (magnitude, no +/- coloring).
+pub fn transfer_amount(n: Decimal) -> Markup {
+    html! { span class="num" style="color:var(--tx-1)" { "↔ " (money::fmt(n.abs())) } }
+}
+
 /// Transaction row (prototype `TxRow`). `compact` hides the member avatar.
-pub fn tx_row(t: &Tx, cat: &Category, acc: &Account, compact: bool, last: bool) -> Markup {
+/// `cat` is `None` for transfers.
+pub fn tx_row(t: &Tx, cat: Option<&Category>, acc: &Account, compact: bool, last: bool) -> Markup {
     let pad = if compact { "9px 0" } else { "12px 4px" };
     let border = if last {
         "none"
@@ -267,7 +283,10 @@ pub fn tx_row(t: &Tx, cat: &Category, acc: &Account, compact: bool, last: bool) 
     let dot = if compact { 30.0 } else { 34.0 };
     html! {
         div style=(format!("display:flex;align-items:center;gap:12px;padding:{pad};border-bottom:{border}")) {
-            (cat_dot(cat, dot))
+            @match cat {
+                Some(c) => (cat_dot(c, dot)),
+                None => (transfer_dot(dot)),
+            }
             div style="flex:1;min-width:0" {
                 div style="font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" { (t.descr) }
                 div style="display:flex;align-items:center;gap:8px;margin-top:3px;font-size:11.5px;color:var(--tx-2)" {
@@ -277,7 +296,10 @@ pub fn tx_row(t: &Tx, cat: &Category, acc: &Account, compact: bool, last: bool) 
                     @if let Some(f) = &t.flag { (flag_badge(f)) }
                 }
             }
-            (money_span(t.amount))
+            @match cat {
+                Some(_) => (money_span(t.amount)),
+                None => (transfer_amount(t.amount)),
+            }
         }
     }
 }

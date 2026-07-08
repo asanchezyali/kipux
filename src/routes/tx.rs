@@ -26,6 +26,10 @@ pub struct CreateTx {
     #[serde(default)]
     account_id: String,
     #[serde(default)]
+    from_account_id: String,
+    #[serde(default)]
+    to_account_id: String,
+    #[serde(default)]
     kind: String,
 }
 
@@ -75,19 +79,41 @@ pub async fn create(
     if amount.is_zero() {
         return render_err("El monto no puede ser cero.");
     }
+
+    let kind = f.kind.trim();
+
+    // Transfer: move money between two of the project's accounts (not an expense).
+    if kind == "transfer" {
+        let (Ok(from), Ok(to)) = (
+            uuid::Uuid::parse_str(f.from_account_id.trim()),
+            uuid::Uuid::parse_str(f.to_account_id.trim()),
+        ) else {
+            return render_err("Selecciona las cuentas de origen y destino.");
+        };
+        let descr = match f.concept.trim() {
+            "" => "Transferencia".to_string(),
+            d => d.to_string(),
+        };
+        return match db::create_transfer(pool, project.id, user.id, from, to, amount, &descr).await
+        {
+            Ok(true) => hx_redirect("/transactions"),
+            Ok(false) => render_err("Elige dos cuentas distintas del mismo proyecto."),
+            Err(_) => render_err("No se pudo registrar la transferencia."),
+        };
+    }
+
     let Ok(account_id) = uuid::Uuid::parse_str(f.account_id.trim()) else {
         return render_err("Selecciona una cuenta.");
     };
-
-    let income = f.kind.trim() == "income";
+    let income = kind == "income";
     let descr = match f.concept.trim() {
         "" if income => "Ingreso".to_string(),
         "" => "Transacción".to_string(),
         d => d.to_string(),
     };
-    // Income → positive amount and the income category; expense → negative + picked category.
-    let (signed, cat) = if income {
-        (amount, "ingreso".to_string())
+    // Income → positive amount + income category; expense → negative + picked category.
+    let (signed, cat, tx_kind) = if income {
+        (amount, "ingreso".to_string(), "income")
     } else {
         let cat = match f.cat.trim() {
             "" => categories
@@ -97,10 +123,13 @@ pub async fn create(
                 .unwrap_or_default(),
             c => c.to_string(),
         };
-        (-amount, cat)
+        (-amount, cat, "expense")
     };
 
-    match db::create_transaction(pool, project.id, user.id, &cat, &descr, account_id, signed).await
+    match db::create_transaction(
+        pool, project.id, user.id, &cat, &descr, account_id, signed, tx_kind,
+    )
+    .await
     {
         Ok(true) => hx_redirect("/transactions"),
         Ok(false) => render_err("La cuenta no pertenece al proyecto."),

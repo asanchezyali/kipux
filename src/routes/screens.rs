@@ -61,7 +61,11 @@ pub async fn transactions(
             }
             if !cat.is_empty()
                 && cat != "Todas"
-                && cat_name.get(t.cat.as_str()).copied().unwrap_or("") != cat
+                && t.cat
+                    .as_deref()
+                    .and_then(|k| cat_name.get(k).copied())
+                    .unwrap_or("")
+                    != cat
             {
                 return false;
             }

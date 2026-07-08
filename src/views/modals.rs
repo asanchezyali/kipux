@@ -45,6 +45,7 @@ pub fn quick_add(
                         div class="seg" style="align-self:flex-start" {
                             button type="button" class="seg-btn" data-pick="qa-kind" data-val="expense" data-selected { "Gasto" }
                             button type="button" class="seg-btn" data-pick="qa-kind" data-val="income" { "Ingreso" }
+                            button type="button" class="seg-btn" data-pick="qa-kind" data-val="transfer" { "Transferencia" }
                         }
                         div style="display:flex;flex-direction:column;gap:7px" {
                             span class="eyebrow" { "Monto" }
@@ -58,7 +59,8 @@ pub fn quick_add(
                             span class="eyebrow" { "Concepto" }
                             input name="concept" value="Éxito — mercado semanal" style=(INPUT);
                         }
-                        div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
+                        // Gasto / Ingreso fields
+                        div id="qa-normal" style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
                             div style="display:flex;flex-direction:column;gap:7px" {
                                 span class="eyebrow" { "Categoría" }
                                 div style="display:flex;gap:6px;flex-wrap:wrap" {
@@ -76,9 +78,20 @@ pub fn quick_add(
                                 }
                             }
                         }
-                        label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--tx-1);cursor:pointer;margin-top:4px" {
-                            input type="checkbox" style="accent-color:var(--accent)";
-                            "Dividir con Andrés (50/50)"
+                        // Transferencia fields (hidden until selected)
+                        div id="qa-transfer" style="display:none;grid-template-columns:1fr 1fr;gap:14px" {
+                            div style="display:flex;flex-direction:column;gap:7px" {
+                                span class="eyebrow" { "Desde" }
+                                select name="from_account_id" style=(format!("{INPUT};cursor:pointer")) {
+                                    @for a in accounts { option value=(a.id.to_string()) { (a.icon) " " (a.name) } }
+                                }
+                            }
+                            div style="display:flex;flex-direction:column;gap:7px" {
+                                span class="eyebrow" { "Hacia" }
+                                select name="to_account_id" style=(format!("{INPUT};cursor:pointer")) {
+                                    @for a in accounts.iter().rev() { option value=(a.id.to_string()) { (a.icon) " " (a.name) } }
+                                }
+                            }
                         }
                     }
                     // footer

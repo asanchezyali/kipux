@@ -42,13 +42,15 @@ pub struct Category {
 #[derive(FromRow, Clone, Debug)]
 pub struct Tx {
     pub id: Uuid,
-    pub cat: String,
+    /// None for transfers (no category).
+    pub cat: Option<String>,
     pub descr: String,
     pub account_id: Uuid,
     pub who: Uuid,
     pub amount: Decimal,
     pub occurred_label: String,
     pub flag: Option<String>,
+    pub kind: String,
 }
 
 #[derive(FromRow, Clone, Debug)]

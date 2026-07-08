@@ -31,6 +31,17 @@ document.addEventListener("click", function (e) {
   const hidden = scope.querySelector("#" + group + "-input");
   if (hidden) hidden.value = val;
 
+  // Quick-add kind toggle: show category/account vs transfer accounts.
+  if (group === "qa-kind") {
+    const normal = scope.querySelector("#qa-normal");
+    const transfer = scope.querySelector("#qa-transfer");
+    if (normal && transfer) {
+      const isT = val === "transfer";
+      normal.style.display = isT ? "none" : "grid";
+      transfer.style.display = isT ? "grid" : "none";
+    }
+  }
+
   // New-project live preview
   if (group === "np-icon") {
     const p = scope.querySelector("#np-preview");

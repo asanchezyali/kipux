@@ -151,10 +151,9 @@ pub fn render(
                     }
                     div style="display:flex;flex-direction:column" {
                         @for (i, t) in txs.iter().enumerate() {
-                            @if let Some(c) = cat_by_key.get(t.cat.as_str()) {
-                                @if let Some(a) = acc_by_id.get(&t.account_id) {
-                                    (tx_row(t, c, a, true, i == txs.len() - 1))
-                                }
+                            @if let Some(a) = acc_by_id.get(&t.account_id) {
+                                @let c = t.cat.as_deref().and_then(|k| cat_by_key.get(k)).copied();
+                                (tx_row(t, c, a, true, i == txs.len() - 1))
                             }
                         }
                     }

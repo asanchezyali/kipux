@@ -144,7 +144,7 @@ pub fn base_public(title: &str, content: Markup) -> Markup {
                 link rel="preconnect" href="https://fonts.googleapis.com";
                 link rel="preconnect" href="https://fonts.gstatic.com" crossorigin;
                 link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap";
-                link rel="stylesheet" href="/assets/app.css?v=5";
+                link rel="stylesheet" href="/assets/app.css?v=6";
             }
             body style="min-height:100vh;display:grid;place-items:center;padding:24px" {
                 (content)
@@ -164,10 +164,10 @@ pub fn base(title: &str, shell: Shell, content: Markup) -> Markup {
                 link rel="preconnect" href="https://fonts.googleapis.com";
                 link rel="preconnect" href="https://fonts.gstatic.com" crossorigin;
                 link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap";
-                link rel="stylesheet" href="/assets/app.css?v=5";
+                link rel="stylesheet" href="/assets/app.css?v=6";
                 script src="/assets/htmx.min.js" defer {}
                 script src="/assets/alpine.min.js" defer {}
-                script src="/assets/app.js?v=5" defer {}
+                script src="/assets/app.js?v=6" defer {}
             }
             body {
                 div class="app" {
