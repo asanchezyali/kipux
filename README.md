@@ -1,5 +1,7 @@
 # kipux — Finanzas
 
+[![CI](https://github.com/asanchezyali/kipux/actions/workflows/ci.yml/badge.svg)](https://github.com/asanchezyali/kipux/actions/workflows/ci.yml)
+
 Collaborative-finance app (Rust · Axum · Maud · HTMX · Tailwind · Postgres).
 This first slice reproduces the prototype's **desktop shell + Dashboard**
 (`Finances/finanzas/`) as a real, responsive, server-rendered app.
