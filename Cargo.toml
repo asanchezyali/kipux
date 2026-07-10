@@ -3,6 +3,27 @@ name = "kipux"
 version = "0.1.0"
 edition = "2021"
 
+# App logic lives in the library; both binaries are thin entry points over it.
+[lib]
+name = "kipux"
+path = "src/lib.rs"
+
+# Local development binary (`cargo run`, docker-compose Postgres).
+[[bin]]
+name = "kipux"
+path = "src/main.rs"
+
+# Shuttle deployment binary. Built only with the `shuttle` feature, which
+# Shuttle enables automatically on deploy — so local builds/tests/CI never
+# pull the shuttle crates.
+[[bin]]
+name = "shuttle"
+path = "src/bin/shuttle.rs"
+required-features = ["shuttle"]
+
+[features]
+shuttle = ["dep:shuttle-runtime", "dep:shuttle-axum", "dep:shuttle-shared-db"]
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }
@@ -41,3 +62,11 @@ tower-sessions = "0.14"
 # Postgres-backed session store (survives restarts). v0.15 depends on
 # tower-sessions-core 0.14, matching axum-login 0.18 — a single core in the tree.
 tower-sessions-sqlx-store = { version = "0.15.0", default-features = false, features = ["postgres"] }
+
+# Shuttle deployment (optional; only compiled with the `shuttle` feature).
+shuttle-runtime = { version = "0.57.0", optional = true }
+shuttle-axum = { version = "0.57.0", optional = true }
+shuttle-shared-db = { version = "0.57.0", features = [
+    "postgres",
+    "sqlx",
+], optional = true }

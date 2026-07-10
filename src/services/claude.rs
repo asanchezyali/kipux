@@ -40,12 +40,10 @@ pub struct Client {
 }
 
 impl Client {
-    /// Build from the environment. Missing `ANTHROPIC_API_KEY` is not fatal —
-    /// the app still runs; receipt upload reports that OCR is unconfigured.
-    pub fn from_env() -> Self {
-        let api_key = std::env::var("ANTHROPIC_API_KEY")
-            .ok()
-            .filter(|k| !k.trim().is_empty());
+    /// Build from an explicit key (Shuttle secrets, env, …). Missing/empty is
+    /// not fatal — the app still runs; receipt upload reports OCR unconfigured.
+    pub fn from_key(api_key: Option<String>) -> Self {
+        let api_key = api_key.filter(|k| !k.trim().is_empty());
         if api_key.is_none() {
             tracing::warn!("ANTHROPIC_API_KEY not set — receipt scanning disabled");
         }
@@ -53,6 +51,11 @@ impl Client {
             http: reqwest::Client::new(),
             api_key,
         }
+    }
+
+    /// Build from the `ANTHROPIC_API_KEY` environment variable.
+    pub fn from_env() -> Self {
+        Self::from_key(std::env::var("ANTHROPIC_API_KEY").ok())
     }
 
     pub fn is_configured(&self) -> bool {

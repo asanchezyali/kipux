@@ -1,26 +1,9 @@
-// Some model fields and helper components are seeded now but first consumed by
-// later screens (Transactions, Budgets, …). Keep them without dead-code noise.
-#![allow(dead_code)]
-
-mod access;
-mod auth;
-mod db;
-mod domain;
-mod error;
-mod routes;
-mod services;
-mod sse;
-mod state;
-#[cfg(test)]
-mod tests;
-mod views;
+//! Local development entry point (`cargo run`) — connects to the docker-compose
+//! Postgres via `DATABASE_URL` and serves over plain HTTP. Deployment uses the
+//! Shuttle binary (`src/bin/shuttle.rs`); both share `kipux::build_router`.
 
 use anyhow::Context;
-use axum_login::AuthManagerLayerBuilder;
 use sqlx::postgres::PgPoolOptions;
-use tower_sessions::cookie::SameSite;
-use tower_sessions::{Expiry, SessionManagerLayer};
-use tower_sessions_sqlx_store::PostgresStore;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -39,36 +22,12 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("connecting to Postgres")?;
 
-    sqlx::migrate!("./migrations")
-        .run(&pool)
-        .await
-        .context("running migrations")?;
+    let anthropic_key = std::env::var("ANTHROPIC_API_KEY")
+        .ok()
+        .filter(|k| !k.trim().is_empty());
 
-    auth::ensure_demo_passwords(&pool).await?;
-
-    // Postgres-backed sessions (survive restarts) + axum-login auth layer.
-    let session_store = PostgresStore::new(pool.clone());
-    session_store
-        .migrate()
-        .await
-        .context("migrating session store")?;
-    let session_layer = SessionManagerLayer::new(session_store)
-        .with_secure(false)
-        .with_same_site(SameSite::Lax)
-        .with_expiry(Expiry::OnInactivity(time::Duration::days(7)));
-    let backend = auth::Backend::new(pool.clone());
-    let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
-
-    let (events, _rx) = tokio::sync::broadcast::channel(256);
-    let claude = services::claude::Client::from_env();
-    let app = routes::router(
-        state::AppState {
-            pool,
-            events,
-            claude,
-        },
-        auth_layer,
-    );
+    // Local dev over HTTP → non-secure session cookies.
+    let app = kipux::build_router(pool, anthropic_key, false).await?;
 
     let port: u16 = std::env::var("PORT")
         .ok()

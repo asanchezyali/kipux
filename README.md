@@ -32,6 +32,33 @@ Config lives in `.env` (`DATABASE_URL`, `PORT`, `RUST_LOG`); see `.env.example`.
 ./tailwindcss -i assets/input.css -o assets/app.css --watch
 ```
 
+## Deploy (Shuttle)
+The app is a [Shuttle](https://shuttle.dev) app with managed Postgres. Local
+`cargo run`/`cargo test`/CI are unchanged — the Shuttle binary
+(`src/bin/shuttle.rs`) is gated behind the `shuttle` feature, which Shuttle
+enables automatically on deploy. Both entry points share `kipux::build_router`.
+
+```bash
+# 1. Install the CLI + log in
+curl -sSfL https://www.shuttle.dev/install | bash
+shuttle login
+
+# 2. Secrets: copy the template and add your key (Secrets*.toml is gitignored)
+cp Secrets.toml.example Secrets.toml   # then edit ANTHROPIC_API_KEY
+
+# 3. Build the CSS (committed asset, served at runtime)
+./tailwindcss -i assets/input.css -o assets/app.css --minify
+
+# 4. Deploy — Shuttle provisions a managed Postgres and injects the pool
+shuttle deploy
+```
+
+- **Managed DB:** `#[shuttle_shared_db::Postgres]` injects a `PgPool`; migrations
+  (schema + session store) run on startup, same as local.
+- **Local via Shuttle:** `shuttle run` points at the **docker-compose Postgres**
+  (`local_uri` in `src/bin/shuttle.rs`), so local development keeps its database.
+- Session cookies switch to `secure` only in a real (HTTPS) deployment.
+
 ## Layout
 ```
 assets/input.css        design system (ported from the prototype's styles.css) + Tailwind
