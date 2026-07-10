@@ -366,13 +366,49 @@ pub async fn recent_transactions(
     .await
 }
 
+/// Budgets with `spent` computed live from expense transactions per category.
 pub async fn budgets(pool: &PgPool, project_id: Uuid) -> Result<Vec<Budget>, sqlx::Error> {
     sqlx::query_as::<_, Budget>(
-        "SELECT cat, budget, spent FROM budgets WHERE project_id = $1 ORDER BY sort",
+        "SELECT b.cat, b.budget,
+                COALESCE((SELECT sum(-t.amount) FROM transactions t
+                          WHERE t.project_id = b.project_id AND t.cat = b.cat
+                            AND t.kind = 'expense' AND t.deleted_at IS NULL), 0) AS spent
+         FROM budgets b WHERE b.project_id = $1 ORDER BY b.sort",
     )
     .bind(project_id)
     .fetch_all(pool)
     .await
+}
+
+/// Create or update a budget amount for a category.
+pub async fn upsert_budget(
+    pool: &PgPool,
+    project_id: Uuid,
+    cat: &str,
+    amount: rust_decimal::Decimal,
+    period: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO budgets (project_id, cat, budget, spent, period, sort)
+         VALUES ($1, $2, $3, 0, $4, (SELECT COALESCE(max(sort), 0) + 1 FROM budgets WHERE project_id = $1))
+         ON CONFLICT (project_id, cat) DO UPDATE SET budget = EXCLUDED.budget, period = EXCLUDED.period",
+    )
+    .bind(project_id)
+    .bind(cat)
+    .bind(amount)
+    .bind(period)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_budget(pool: &PgPool, project_id: Uuid, cat: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM budgets WHERE project_id = $1 AND cat = $2")
+        .bind(project_id)
+        .bind(cat)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 /// All (non-deleted) transactions for a project, most recent first.

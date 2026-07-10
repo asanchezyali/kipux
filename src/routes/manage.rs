@@ -253,3 +253,61 @@ pub async fn delete_category(
         "/categories?err=uso"
     }))
 }
+
+// ---- Budgets ----
+
+#[derive(Deserialize)]
+pub struct NewBudget {
+    #[serde(default)]
+    csrf: String,
+    #[serde(default)]
+    cat: String,
+    #[serde(default)]
+    amount: String,
+    #[serde(default)]
+    period: String,
+}
+
+pub async fn create_budget(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+    Form(f): Form<NewBudget>,
+) -> Result<Redirect, AppError> {
+    let user = auth.user.ok_or(AppError::Forbidden)?;
+    let pool = &state.pool;
+    let project = resolve_project(&session, pool, user.id).await?;
+    require_member(pool, project.id, user.id, "editor").await?;
+    if f.csrf != csrf_token(&session).await {
+        return Ok(Redirect::to("/budgets?err=csrf"));
+    }
+    let cat = f.cat.trim();
+    let amount = parse_amount(&f.amount);
+    if cat.is_empty() || amount.is_zero() {
+        return Ok(Redirect::to("/budgets"));
+    }
+    let period = match f.period.as_str() {
+        "weekly" | "yearly" | "monthly" => f.period.as_str(),
+        _ => "monthly",
+    };
+    db::upsert_budget(pool, project.id, cat, amount, period).await?;
+    Ok(Redirect::to("/budgets"))
+}
+
+pub async fn delete_budget(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+    Path(cat): Path<String>,
+    Form(f): Form<DelForm>,
+) -> Result<Redirect, AppError> {
+    let user = auth.user.ok_or(AppError::Forbidden)?;
+    let pool = &state.pool;
+    let project = resolve_project(&session, pool, user.id).await?;
+    require_member(pool, project.id, user.id, "editor").await?;
+    if f.csrf != csrf_token(&session).await {
+        return Ok(Redirect::to("/budgets?err=csrf"));
+    }
+    db::delete_budget(pool, project.id, &cat).await?;
+    Ok(Redirect::to("/budgets"))
+}

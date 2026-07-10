@@ -33,7 +33,11 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
     let protected = Router::new()
         .route("/", get(dashboard::index))
         .route("/transactions", get(screens::transactions).post(tx::create))
-        .route("/budgets", get(screens::budgets))
+        .route(
+            "/budgets",
+            get(screens::budgets).post(manage::create_budget),
+        )
+        .route("/budgets/{cat}/delete", post(manage::delete_budget))
         .route("/investments", get(screens::investments))
         .route("/projects", get(screens::projects).post(projects::create))
         .route("/projects/{id}/select", get(projects::select))

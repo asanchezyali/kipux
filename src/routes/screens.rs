@@ -125,8 +125,13 @@ pub async fn budgets(
     let categories = db::categories(pool, project.id).await?;
     let budgets = db::budgets(pool, project.id).await?;
     let projects = db::projects_all(pool, user.id).await?;
+    let csrf = crate::routes::auth::csrf_token(&session).await;
+    let editable = matches!(
+        db::member_role(pool, project.id, user.id).await?.as_deref(),
+        Some("owner") | Some("editor")
+    );
 
-    let content = pages::budgets::render(&categories, &budgets);
+    let content = pages::budgets::render(&csrf, &categories, &budgets, editable);
     Ok(base(
         "Presupuestos",
         Shell {
