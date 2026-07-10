@@ -260,3 +260,177 @@ async fn invite_accept_grants_role(pool: PgPool) {
     // A used invite cannot be accepted again.
     assert_eq!(db::accept_invite(&pool, "tok-123", g).await.unwrap(), None);
 }
+
+// --- Regression tests for the code-review fixes ----------------------------
+
+/// A malicious category name must not break out of the inline <script> that
+/// injects category options into the receipt review (stored-XSS regression).
+#[test]
+fn receipt_review_escapes_category_name() {
+    use crate::domain::models::{Account, Category, Receipt, ReceiptItem};
+    let cats = vec![Category {
+        key: "hack".into(),
+        name: "x</script><img src=x onerror=alert(1)>".into(),
+        icon: "🧨".into(),
+        color: "var(--c-red)".into(),
+        kind: "expense".into(),
+    }];
+    let accounts = vec![Account {
+        id: Uuid::new_v4(),
+        name: "Efectivo".into(),
+        kind: "cash".into(),
+        icon: "👛".into(),
+        balance: Decimal::ZERO,
+    }];
+    let receipt = Receipt {
+        id: Uuid::new_v4(),
+        merchant: Some("Tienda".into()),
+        occurred_label: None,
+        currency: Some("COP".into()),
+        total: Decimal::from(1000),
+        status: "parsed".into(),
+    };
+    let items = vec![ReceiptItem {
+        id: Uuid::new_v4(),
+        description: "Item".into(),
+        qty: Decimal::ONE,
+        amount: Decimal::from(1000),
+    }];
+
+    let html = crate::views::pages::receipts::review("csrf", &receipt, &items, &cats, &accounts)
+        .into_string();
+
+    // No raw closing-tag breakout anywhere (Maud escapes the <option>; the
+    // injected JSON escapes '<' to <).
+    assert!(
+        !html.contains("</script><img"),
+        "category name broke out of a tag: {html}"
+    );
+    assert!(
+        html.contains("\\u003c/script"),
+        "expected '<' escaped as \\u003c in the injected JSON"
+    );
+}
+
+/// Confirming a receipt is atomic + idempotent: a second confirm does not
+/// create duplicate transactions (partial-failure/retry regression).
+#[sqlx::test]
+async fn confirm_receipt_is_idempotent(pool: PgPool) {
+    use crate::services::claude::{ParsedItem, ParsedReceipt};
+
+    create_user(&pool, "U", "u@x.com", "pw123456")
+        .await
+        .unwrap();
+    let u = user_id(&pool, "u@x.com").await;
+    let pid = db::create_project(&pool, u, "P", "🏠", "var(--c-blue)", "COP")
+        .await
+        .unwrap();
+    let acc = db::accounts(&pool, pid).await.unwrap()[0].id;
+
+    let parsed = ParsedReceipt {
+        merchant: "Tienda".into(),
+        date: String::new(),
+        currency: "COP".into(),
+        items: vec![
+            ParsedItem {
+                description: "Leche".into(),
+                qty: Decimal::ONE,
+                amount: Decimal::from(1000),
+            },
+            ParsedItem {
+                description: "Pan".into(),
+                qty: Decimal::ONE,
+                amount: Decimal::from(2000),
+            },
+        ],
+        total: Decimal::from(3000),
+    };
+    let rid = db::create_receipt(&pool, pid, u, "uploads/x.png", &parsed)
+        .await
+        .unwrap();
+
+    let items = vec![
+        (
+            "Leche".to_string(),
+            "mercado".to_string(),
+            Decimal::from(1000),
+        ),
+        (
+            "Pan".to_string(),
+            "mercado".to_string(),
+            Decimal::from(2000),
+        ),
+    ];
+    let before = project_balance(&pool, pid).await;
+
+    // First confirm creates both.
+    match db::confirm_receipt(&pool, pid, rid, u, acc, &items)
+        .await
+        .unwrap()
+    {
+        db::ConfirmOutcome::Ok { created, total } => {
+            assert_eq!(created, 2);
+            assert_eq!(total, Decimal::from(3000));
+        }
+        _ => panic!("first confirm should succeed"),
+    }
+    assert_eq!(db::tx_count(&pool, pid).await.unwrap(), 2);
+    assert_eq!(
+        project_balance(&pool, pid).await,
+        before - Decimal::from(3000)
+    );
+
+    // Second confirm is a no-op (already confirmed) — no duplicate rows.
+    assert!(matches!(
+        db::confirm_receipt(&pool, pid, rid, u, acc, &items)
+            .await
+            .unwrap(),
+        db::ConfirmOutcome::AlreadyConfirmed
+    ));
+    assert_eq!(db::tx_count(&pool, pid).await.unwrap(), 2);
+    assert_eq!(
+        project_balance(&pool, pid).await,
+        before - Decimal::from(3000)
+    );
+}
+
+/// The global Projects list computes `spent`/`budget` live from transactions
+/// and the budgets table (not the stale denormalized project columns).
+#[sqlx::test]
+async fn projects_all_computes_spent_and_budget_live(pool: PgPool) {
+    create_user(&pool, "U", "u2@x.com", "pw123456")
+        .await
+        .unwrap();
+    let u = user_id(&pool, "u2@x.com").await;
+    let pid = db::create_project(&pool, u, "Proj", "🏠", "var(--c-blue)", "COP")
+        .await
+        .unwrap();
+    let acc = db::accounts(&pool, pid).await.unwrap()[0].id;
+
+    // An expense of 500 and a budget of 1000 for "mercado".
+    db::create_transaction(
+        &pool,
+        pid,
+        u,
+        "mercado",
+        "Compra",
+        acc,
+        Decimal::from(-500),
+        "expense",
+        None,
+    )
+    .await
+    .unwrap();
+    db::upsert_budget(&pool, pid, "mercado", Decimal::from(1000), "mensual")
+        .await
+        .unwrap();
+
+    let card = db::projects_all(&pool, u)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == pid)
+        .expect("new project present");
+    assert_eq!(card.spent, Decimal::from(500), "spent computed live");
+    assert_eq!(card.budget, Decimal::from(1000), "budget summed live");
+}

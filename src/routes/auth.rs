@@ -26,6 +26,16 @@ pub struct NextQuery {
     next: Option<String>,
 }
 
+/// Only honor a same-origin relative `next` (a single leading '/'); anything
+/// else (absolute URL, `//host`, `/\host`) falls back to `/` — avoids an
+/// open redirect after login.
+fn safe_next(next: Option<&str>) -> &str {
+    match next {
+        Some(n) if n.starts_with('/') && !n.starts_with("//") && !n.starts_with("/\\") => n,
+        _ => "/",
+    }
+}
+
 pub async fn login_form(
     session: Session,
     auth: AuthSession,
@@ -68,7 +78,7 @@ pub async fn login(
             if auth.login(&user).await.is_err() {
                 return err("No se pudo iniciar sesión.");
             }
-            Redirect::to(next.as_deref().unwrap_or("/")).into_response()
+            Redirect::to(safe_next(next.as_deref())).into_response()
         }
         Ok(None) => err("Correo o contraseña incorrectos."),
         Err(_) => err("Error del servidor, intenta más tarde."),

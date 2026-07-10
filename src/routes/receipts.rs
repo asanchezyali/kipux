@@ -40,7 +40,8 @@ pub async fn page(
     let members = db::members(pool, project.id).await?;
     let projects = db::projects_all(pool, user.id).await?;
 
-    let content = pages::receipts::page(&project.name, state.claude.is_configured());
+    let csrf = csrf_token(&session).await;
+    let content = pages::receipts::page(&project.name, state.claude.is_configured(), &csrf);
     Ok(base(
         "Recibos",
         Shell {
@@ -89,25 +90,34 @@ pub async fn upload(
             .into_response();
     }
 
-    // Pull the first file field.
+    // Pull the csrf token and the photo field (the hidden csrf input precedes
+    // the file input in the form, so it streams first).
     let mut bytes: Vec<u8> = Vec::new();
     let mut declared_type: Option<String> = None;
+    let mut csrf = String::new();
     loop {
         match multipart.next_field().await {
-            Ok(Some(field)) => {
-                if field.name() != Some("photo") {
-                    continue;
+            Ok(Some(field)) => match field.name() {
+                Some("csrf") => csrf = field.text().await.unwrap_or_default(),
+                Some("photo") => {
+                    declared_type = field.content_type().map(|s| s.to_string());
+                    match field.bytes().await {
+                        Ok(b) => bytes = b.to_vec(),
+                        Err(_) => return panel_error("No se pudo leer la imagen.").into_response(),
+                    }
+                    break;
                 }
-                declared_type = field.content_type().map(|s| s.to_string());
-                match field.bytes().await {
-                    Ok(b) => bytes = b.to_vec(),
-                    Err(_) => return panel_error("No se pudo leer la imagen.").into_response(),
-                }
-                break;
-            }
+                _ => continue,
+            },
             Ok(None) => break,
             Err(_) => return panel_error("Formulario inválido.").into_response(),
         }
+    }
+
+    // CSRF check (consistent with the other POST handlers; done before spending
+    // an Anthropic call). SameSite=Lax already blocks cross-site cookies.
+    if csrf != csrf_token(&session).await {
+        return panel_error("Tu sesión expiró, recarga la página.").into_response();
     }
 
     if bytes.is_empty() {
@@ -183,16 +193,8 @@ pub async fn confirm(
         return panel_error("Necesitas permiso de editor.").into_response();
     }
 
-    let token = csrf_token(&session).await;
-    if form.get("csrf").map(String::as_str) != Some(token.as_str()) {
+    if form.get("csrf").map(String::as_str) != Some(csrf_token(&session).await.as_str()) {
         return panel_error("Tu sesión expiró, intenta de nuevo.").into_response();
-    }
-
-    // Receipt must exist in this project and still be pending.
-    match db::receipt_by_id(pool, project.id, id).await {
-        Ok(Some(r)) if r.status == "parsed" => {}
-        Ok(Some(_)) => return panel_error("Este recibo ya fue confirmado.").into_response(),
-        _ => return panel_error("Recibo no encontrado.").into_response(),
     }
 
     let Some(account_id) = form
@@ -218,10 +220,15 @@ pub async fn confirm(
         return panel_error("El proyecto no tiene categorías de gasto.").into_response();
     };
 
-    // Collect (desc, cat, amount) triples by scanning desc_* / cat_* / amount_*.
-    let mut items: Vec<(String, String, Decimal)> = Vec::new();
+    // Collect (index, desc, cat, amount) by scanning desc_* / cat_* / amount_*,
+    // then sort by the row index so items keep the on-screen order (the form is
+    // an unordered map).
+    let mut indexed: Vec<(usize, String, String, Decimal)> = Vec::new();
     for (k, v) in &form {
         let Some(suffix) = k.strip_prefix("desc_") else {
+            continue;
+        };
+        let Ok(idx) = suffix.parse::<usize>() else {
             continue;
         };
         let desc = v.trim();
@@ -236,43 +243,35 @@ pub async fn confirm(
             Some(c) if expense_keys.contains(c) => c.to_string(),
             _ => fallback_cat.clone(),
         };
-        items.push((desc.to_string(), cat, amount));
+        indexed.push((idx, desc.to_string(), cat, amount));
     }
+    indexed.sort_by_key(|(i, ..)| *i);
+    let items: Vec<(String, String, Decimal)> =
+        indexed.into_iter().map(|(_, d, c, a)| (d, c, a)).collect();
 
     if items.is_empty() {
         return panel_error("Agrega al menos un ítem con concepto y monto.").into_response();
     }
 
-    // Create one expense transaction per item (flag='recibo'), write-through.
-    let mut created = 0usize;
-    let mut total = Decimal::ZERO;
-    for (desc, cat, amount) in &items {
-        match db::create_transaction(
-            pool,
-            project.id,
-            user.id,
-            cat,
-            desc,
-            account_id,
-            -*amount, // expense → negative
-            "expense",
-            Some("recibo"),
-        )
-        .await
-        {
-            Ok(true) => {
-                created += 1;
-                total += *amount;
+    // Create all item transactions + mark confirmed atomically (one DB txn) so a
+    // partial failure can't leave duplicates on retry.
+    let (created, total) =
+        match db::confirm_receipt(pool, project.id, id, user.id, account_id, &items).await {
+            Ok(db::ConfirmOutcome::Ok { created, total }) => (created, total),
+            Ok(db::ConfirmOutcome::AlreadyConfirmed) => {
+                return panel_error("Este recibo ya fue confirmado.").into_response()
             }
-            Ok(false) => return panel_error("La cuenta no pertenece al proyecto.").into_response(),
+            Ok(db::ConfirmOutcome::NotFound) => {
+                return panel_error("Recibo no encontrado.").into_response()
+            }
+            Ok(db::ConfirmOutcome::AccountInvalid) => {
+                return panel_error("La cuenta no pertenece al proyecto.").into_response()
+            }
             Err(e) => {
-                tracing::error!("creating receipt tx: {e:?}");
-                return panel_error("No se pudo registrar una transacción.").into_response();
+                tracing::error!("confirming receipt: {e:?}");
+                return panel_error("No se pudieron registrar las transacciones.").into_response();
             }
-        }
-    }
-
-    let _ = db::mark_receipt_confirmed(pool, project.id, id).await;
+        };
 
     // Live-update any open Transactions view (SSE tx-added per new row).
     emit_receipt_rows(&state, &project, created).await;

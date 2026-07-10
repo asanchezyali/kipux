@@ -626,10 +626,19 @@ pub async fn tx_count(pool: &PgPool, project_id: Uuid) -> Result<i64, sqlx::Erro
     .await
 }
 
-/// Projects the current user belongs to (global view / switcher).
+/// Projects the current user belongs to (global view / switcher). `spent` and
+/// `budget` are computed live (expense transactions / the budgets table) — the
+/// denormalized `projects.spent`/`projects.budget` columns are seed-only and
+/// never move as transactions are recorded.
 pub async fn projects_all(pool: &PgPool, user_id: Uuid) -> Result<Vec<ProjectCard>, sqlx::Error> {
     sqlx::query_as::<_, ProjectCard>(
-        "SELECT p.id, p.name, p.icon, p.color, p.currency, p.balance, p.spent, p.budget, p.role, p.delta, p.delta_good, p.spark
+        "SELECT p.id, p.name, p.icon, p.color, p.currency, p.balance,
+                COALESCE((SELECT sum(-t.amount) FROM transactions t
+                          WHERE t.project_id = p.id AND t.kind = 'expense'
+                            AND t.deleted_at IS NULL), 0) AS spent,
+                COALESCE((SELECT sum(b.budget) FROM budgets b
+                          WHERE b.project_id = p.id), 0) AS budget,
+                p.role, p.delta, p.delta_good, p.spark
          FROM projects p
          JOIN project_members pm ON pm.project_id = p.id
          WHERE pm.user_id = $1
@@ -732,22 +741,104 @@ pub async fn receipt_items(
     .await
 }
 
-/// Mark a receipt confirmed (idempotent guard: only from 'parsed'). Returns
-/// false if it was already confirmed or does not belong to the project.
-pub async fn mark_receipt_confirmed(
+/// Outcome of confirming a receipt into transactions.
+pub enum ConfirmOutcome {
+    Ok {
+        created: usize,
+        total: rust_decimal::Decimal,
+    },
+    NotFound,
+    AlreadyConfirmed,
+    AccountInvalid,
+}
+
+/// Atomically create one expense transaction per item (flag='recibo'),
+/// write the summed amount through to the account + project balances, and mark
+/// the receipt confirmed — all in ONE DB transaction. On any failure nothing is
+/// committed and the receipt stays 'parsed', so a retry can't duplicate rows.
+/// `items` are `(descr, cat, positive_amount)`, already validated + ordered.
+pub async fn confirm_receipt(
     pool: &PgPool,
     project_id: Uuid,
-    id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query(
-        "UPDATE receipts SET status = 'confirmed'
-         WHERE id = $1 AND project_id = $2 AND status = 'parsed'",
+    receipt_id: Uuid,
+    user_id: Uuid,
+    account_id: Uuid,
+    items: &[(String, String, rust_decimal::Decimal)],
+) -> Result<ConfirmOutcome, sqlx::Error> {
+    let mut txn = pool.begin().await?;
+
+    // Lock the receipt row and require it still be pending.
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM receipts WHERE id = $1 AND project_id = $2 FOR UPDATE",
     )
-    .bind(id)
+    .bind(receipt_id)
     .bind(project_id)
-    .execute(pool)
+    .fetch_optional(&mut *txn)
     .await?;
-    Ok(res.rows_affected() > 0)
+    match status.as_deref() {
+        None => {
+            txn.rollback().await?;
+            return Ok(ConfirmOutcome::NotFound);
+        }
+        Some("parsed") => {}
+        Some(_) => {
+            txn.rollback().await?;
+            return Ok(ConfirmOutcome::AlreadyConfirmed);
+        }
+    }
+
+    // Account must belong to the project.
+    let acc_ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = $1 AND project_id = $2)",
+    )
+    .bind(account_id)
+    .bind(project_id)
+    .fetch_one(&mut *txn)
+    .await?;
+    if !acc_ok {
+        txn.rollback().await?;
+        return Ok(ConfirmOutcome::AccountInvalid);
+    }
+
+    let mut total = rust_decimal::Decimal::ZERO;
+    for (descr, cat, amount) in items {
+        sqlx::query(
+            "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, kind, flag, occurred_at, occurred_label, sort)
+             VALUES ($1, $2, $3, $4, $5, $6, 'expense', 'recibo', now(),
+                     'Hoy, ' || to_char(now() AT TIME ZONE 'America/Bogota', 'HH24:MI'), 0)",
+        )
+        .bind(project_id)
+        .bind(cat)
+        .bind(descr)
+        .bind(account_id)
+        .bind(user_id)
+        .bind(-*amount) // expense → negative
+        .execute(&mut *txn)
+        .await?;
+        total += *amount;
+    }
+
+    // Write the summed expense through to balances once.
+    sqlx::query("UPDATE accounts SET balance = balance - $1 WHERE id = $2")
+        .bind(total)
+        .bind(account_id)
+        .execute(&mut *txn)
+        .await?;
+    sqlx::query("UPDATE projects SET balance = balance - $1 WHERE id = $2")
+        .bind(total)
+        .bind(project_id)
+        .execute(&mut *txn)
+        .await?;
+    sqlx::query("UPDATE receipts SET status = 'confirmed' WHERE id = $1")
+        .bind(receipt_id)
+        .execute(&mut *txn)
+        .await?;
+
+    txn.commit().await?;
+    Ok(ConfirmOutcome::Ok {
+        created: items.len(),
+        total,
+    })
 }
 
 pub async fn investments(pool: &PgPool, project_id: Uuid) -> Result<Vec<Investment>, sqlx::Error> {

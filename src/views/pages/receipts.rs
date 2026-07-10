@@ -11,7 +11,7 @@ use crate::views::components::section_head;
 const INPUT: &str = "background:var(--surface-0);color:var(--tx-0);border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px;font-family:var(--font-ui);outline:none;width:100%";
 
 /// Full page: header + upload dropzone + the (initially empty) review panel.
-pub fn page(project_name: &str, configured: bool) -> Markup {
+pub fn page(project_name: &str, configured: bool, csrf: &str) -> Markup {
     html! {
         div class="screen-enter" {
             (section_head(
@@ -34,6 +34,7 @@ pub fn page(project_name: &str, configured: bool) -> Markup {
                 form hx-post="/receipts" hx-encoding="multipart/form-data"
                     hx-target="#receipt-panel" hx-swap="innerHTML"
                     hx-disabled-elt="find button" {
+                    input type="hidden" name="csrf" value=(csrf);
                     div style="display:flex;flex-direction:column;gap:14px" {
                         span class="eyebrow" { "Foto del recibo" }
                         input type="file" name="photo" accept="image/*" required
@@ -64,13 +65,16 @@ pub fn review(
     let expense_cats: Vec<&Category> = categories.iter().filter(|c| c.kind == "expense").collect();
     let total = receipt.total;
     // Category options injected for the JS "add item" row (label = icon + name).
+    // `serde_json` does NOT escape '<', so a category named "</script>…" could
+    // break out of the inline <script>. Escape '<' to < (valid JSON/JS).
     let cats_json = serde_json::to_string(
         &expense_cats
             .iter()
             .map(|c| serde_json::json!({ "k": c.key, "l": format!("{} {}", c.icon, c.name) }))
             .collect::<Vec<_>>(),
     )
-    .unwrap_or_else(|_| "[]".to_string());
+    .unwrap_or_else(|_| "[]".to_string())
+    .replace('<', "\\u003c");
     html! {
         div class="card screen-enter" style="overflow:hidden" data-total=(total.trunc()) {
             div style="padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px" {

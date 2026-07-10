@@ -27,9 +27,14 @@ pub fn fmt(n: Decimal) -> String {
 }
 
 /// `$14,8M` — millions with 1 decimal, comma decimal separator.
-/// Mirrors the prototype's `DATA.fmtK`.
+/// Negative → `-$5,2M` (sign before `$`, like `fmt`). Mirrors `DATA.fmtK`.
 pub fn fmt_k(n: Decimal) -> String {
-    let millions = (n / Decimal::from(1_000_000)).round_dp(1);
+    let neg = n.is_sign_negative() && !n.is_zero();
+    let millions = (n.abs() / Decimal::from(1_000_000)).round_dp(1);
     let s = millions.normalize().to_string().replace('.', ",");
-    format!("${s}M")
+    if neg {
+        format!("-${s}M")
+    } else {
+        format!("${s}M")
+    }
 }

@@ -186,13 +186,17 @@ pub async fn create(
     let (signed, cat, tx_kind) = if income {
         (amount, "ingreso".to_string(), "income")
     } else {
-        let cat = match f.cat.trim() {
-            "" => categories
-                .iter()
-                .find(|c| c.key != "ingreso")
-                .map(|c| c.key.clone())
-                .unwrap_or_default(),
-            c => c.to_string(),
+        // Use the picked category only if it's a real expense category; otherwise
+        // fall back to the first expense category (never an income key → the
+        // transaction would be mislabeled — nor an empty key → FK violation).
+        let provided = f.cat.trim();
+        let is_expense = |k: &str| categories.iter().any(|c| c.key == k && c.kind == "expense");
+        let cat = if !provided.is_empty() && is_expense(provided) {
+            provided.to_string()
+        } else if let Some(c) = categories.iter().find(|c| c.kind == "expense") {
+            c.key.clone()
+        } else {
+            return render_err("El proyecto no tiene categorías de gasto.");
         };
         (-amount, cat, "expense")
     };
