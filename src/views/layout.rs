@@ -169,13 +169,17 @@ pub fn base(title: &str, shell: Shell, content: Markup) -> Markup {
                 link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap";
                 link rel="stylesheet" href="/assets/app.css?v=6";
                 script src="/assets/htmx.min.js" defer {}
+                script src="/assets/htmx-ext-sse.js" defer {}
                 script src="/assets/alpine.min.js" defer {}
                 script src="/assets/app.js?v=6" defer {}
             }
             body {
-                div class="app" {
+                // Live event stream for the active project (SDD §8).
+                div class="app" hx-ext="sse" sse-connect="/events" {
                     (sidebar(&shell))
                     main class="content scroll" { (content) }
+                    div id="toast-root" sse-swap="budget-alert" hx-swap="innerHTML"
+                        style="position:fixed;right:24px;top:24px;z-index:60;display:flex;flex-direction:column;gap:10px" {}
                 }
                 button class="btn btn-accent" style="position:fixed;right:24px;bottom:24px;z-index:20;box-shadow:0 10px 30px -8px color-mix(in oklab, var(--accent) 55%, transparent)"
                     hx-get="/modals/quick-add" hx-target="#modal-root" hx-swap="innerHTML" { "+ Entrada rápida" }

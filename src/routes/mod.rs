@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod dashboard;
+pub mod events;
 pub mod invites;
 pub mod manage;
 pub mod modals;
@@ -57,6 +58,7 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
         .route("/invites", post(invites::create))
         .route("/invite/{token}", get(invites::show))
         .route("/invite/{token}/accept", post(invites::accept))
+        .route("/events", get(events::stream))
         .route_layer(login_required!(Backend, login_url = "/login"));
 
     Router::new()

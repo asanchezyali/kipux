@@ -477,6 +477,22 @@ pub async fn monthly_trend(
     Ok(rows)
 }
 
+/// The most recently-occurring transaction of a project (for live SSE emit).
+pub async fn latest_transaction(
+    pool: &PgPool,
+    project_id: Uuid,
+) -> Result<Option<Tx>, sqlx::Error> {
+    sqlx::query_as::<_, Tx>(
+        "SELECT id, cat, descr, account_id, who, amount, occurred_label, flag, kind
+         FROM transactions
+         WHERE project_id = $1 AND deleted_at IS NULL
+         ORDER BY occurred_at DESC LIMIT 1",
+    )
+    .bind(project_id)
+    .fetch_optional(pool)
+    .await
+}
+
 /// Insert an expense/income and write the signed amount through to the account
 /// and project balances, atomically. Amount is signed (negative = expense). The
 /// account must belong to the project — returns false if not.

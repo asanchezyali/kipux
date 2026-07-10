@@ -9,9 +9,77 @@ use tower_sessions::Session;
 
 use crate::auth::AuthSession;
 use crate::db;
+use crate::domain::models::{Account, Category, Project};
+use crate::domain::money::fmt;
 use crate::routes::auth::csrf_token;
+use crate::sse::{self, Event};
 use crate::state::AppState;
-use crate::views::modals;
+use crate::views::{components, modals, pages};
+
+fn pct_of(spent: Decimal, budget: Decimal) -> i64 {
+    if budget.is_zero() {
+        return 0;
+    }
+    (spent / budget * Decimal::from(100))
+        .round()
+        .to_string()
+        .parse()
+        .unwrap_or(0)
+}
+
+/// After a successful create, broadcast the new row (and an overspend toast).
+async fn emit_after_create(
+    state: &AppState,
+    project: &Project,
+    categories: &[Category],
+    accounts: &[Account],
+) {
+    let pool = &state.pool;
+    let members = db::members(pool, project.id).await.unwrap_or_default();
+    let Ok(Some(t)) = db::latest_transaction(pool, project.id).await else {
+        return;
+    };
+
+    let row = pages::transactions::row_from(&t, categories, accounts, &members).into_string();
+    sse::publish(
+        &state.events,
+        Event {
+            project_id: project.id,
+            name: "tx-added",
+            data: row,
+        },
+    );
+
+    // Overspend alert when the affected category's budget is now over.
+    if t.kind == "expense" {
+        if let Some(cat_key) = t.cat.as_deref() {
+            let budgets = db::budgets(pool, project.id).await.unwrap_or_default();
+            if let Some(b) = budgets.iter().find(|b| b.cat == cat_key) {
+                let pct = pct_of(b.spent, b.budget);
+                if pct > 100 {
+                    let name = categories
+                        .iter()
+                        .find(|c| c.key == cat_key)
+                        .map(|c| c.name.as_str())
+                        .unwrap_or(cat_key);
+                    let msg = format!(
+                        "{name} superó el presupuesto: {pct}% ({} de {}).",
+                        fmt(b.spent),
+                        fmt(b.budget)
+                    );
+                    sse::publish(
+                        &state.events,
+                        Event {
+                            project_id: project.id,
+                            name: "budget-alert",
+                            data: components::toast(&msg).into_string(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct CreateTx {
@@ -96,7 +164,10 @@ pub async fn create(
         };
         return match db::create_transfer(pool, project.id, user.id, from, to, amount, &descr).await
         {
-            Ok(true) => hx_redirect("/transactions"),
+            Ok(true) => {
+                emit_after_create(&state, &project, &categories, &accounts).await;
+                hx_redirect("/transactions")
+            }
             Ok(false) => render_err("Elige dos cuentas distintas del mismo proyecto."),
             Err(_) => render_err("No se pudo registrar la transferencia."),
         };
@@ -131,7 +202,10 @@ pub async fn create(
     )
     .await
     {
-        Ok(true) => hx_redirect("/transactions"),
+        Ok(true) => {
+            emit_after_create(&state, &project, &categories, &accounts).await;
+            hx_redirect("/transactions")
+        }
         Ok(false) => render_err("La cuenta no pertenece al proyecto."),
         Err(_) => render_err("No se pudo guardar la transacción."),
     }

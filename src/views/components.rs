@@ -256,6 +256,18 @@ pub fn segmented(options: &[&str], value: &str) -> Markup {
     }
 }
 
+/// Dismissible overspend toast (swapped into `#toast-root` via SSE).
+pub fn toast(msg: &str) -> Markup {
+    html! {
+        div class="screen-enter" style="background:var(--surface-2);border:1px solid color-mix(in oklab, var(--neg) 40%, var(--line));border-left:3px solid var(--neg);border-radius:10px;padding:12px 14px;box-shadow:0 12px 40px -12px rgba(0,0,0,0.85);display:flex;gap:10px;align-items:flex-start;max-width:340px" {
+            div style="font-size:16px" { "⚠️" }
+            div style="flex:1;font-size:12.5px;color:var(--tx-1);line-height:1.45" { (msg) }
+            button type="button" onclick="document.getElementById('toast-root').innerHTML=''"
+                style="background:none;border:none;color:var(--tx-2);cursor:pointer;font-size:14px" { "✕" }
+        }
+    }
+}
+
 /// Neutral tile for transfers (no category).
 pub fn transfer_dot(size: f64) -> Markup {
     let style = format!(
