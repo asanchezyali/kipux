@@ -424,6 +424,59 @@ pub async fn all_transactions(pool: &PgPool, project_id: Uuid) -> Result<Vec<Tx>
     .await
 }
 
+/// Expense total per category (all-time), highest first — for the dashboard donut.
+pub async fn expense_by_category(
+    pool: &PgPool,
+    project_id: Uuid,
+) -> Result<Vec<(String, rust_decimal::Decimal)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, rust_decimal::Decimal)>(
+        "SELECT cat, sum(-amount) AS total FROM transactions
+         WHERE project_id = $1 AND kind = 'expense' AND deleted_at IS NULL AND cat IS NOT NULL
+         GROUP BY cat ORDER BY total DESC",
+    )
+    .bind(project_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Total income and total expense for a project (all-time).
+pub async fn income_expense_totals(
+    pool: &PgPool,
+    project_id: Uuid,
+) -> Result<(rust_decimal::Decimal, rust_decimal::Decimal), sqlx::Error> {
+    sqlx::query_as::<_, (rust_decimal::Decimal, rust_decimal::Decimal)>(
+        "SELECT COALESCE(sum(amount) FILTER (WHERE kind = 'income'), 0),
+                COALESCE(sum(-amount) FILTER (WHERE kind = 'expense'), 0)
+         FROM transactions WHERE project_id = $1 AND deleted_at IS NULL",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Income/expense grouped by month (last 6 months), chronological.
+/// Returns `(month_number, income, expense)`.
+pub async fn monthly_trend(
+    pool: &PgPool,
+    project_id: Uuid,
+) -> Result<Vec<(i32, rust_decimal::Decimal, rust_decimal::Decimal)>, sqlx::Error> {
+    let mut rows = sqlx::query_as::<_, (i32, rust_decimal::Decimal, rust_decimal::Decimal)>(
+        "SELECT (EXTRACT(MONTH FROM date_trunc('month', occurred_at)))::int AS mon,
+                COALESCE(sum(amount) FILTER (WHERE kind = 'income'), 0) AS income,
+                COALESCE(sum(-amount) FILTER (WHERE kind = 'expense'), 0) AS expense
+         FROM transactions
+         WHERE project_id = $1 AND deleted_at IS NULL AND kind IN ('income','expense')
+         GROUP BY date_trunc('month', occurred_at)
+         ORDER BY date_trunc('month', occurred_at) DESC
+         LIMIT 6",
+    )
+    .bind(project_id)
+    .fetch_all(pool)
+    .await?;
+    rows.reverse(); // chronological
+    Ok(rows)
+}
+
 /// Insert an expense/income and write the signed amount through to the account
 /// and project balances, atomically. Amount is signed (negative = expense). The
 /// account must belong to the project — returns false if not.

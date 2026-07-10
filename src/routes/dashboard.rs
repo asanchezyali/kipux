@@ -27,8 +27,33 @@ pub async fn index(
     let budgets = db::budgets(pool, project.id).await?;
     let projects = db::projects_all(pool, user.id).await?;
 
-    let content =
-        pages::dashboard::render(&user.name, &project, &categories, &accounts, &budgets, &txs);
+    // Real chart/KPI aggregates.
+    let by_cat = db::expense_by_category(pool, project.id).await?;
+    let (ingresos, gastos) = db::income_expense_totals(pool, project.id).await?;
+    let trend: Vec<crate::domain::dashboard::TrendPoint> = db::monthly_trend(pool, project.id)
+        .await?
+        .into_iter()
+        .map(
+            |(mon, income, expense)| crate::domain::dashboard::TrendPoint {
+                m: crate::domain::dashboard::month_abbr(mon).to_string(),
+                gasto: expense.round().to_string().parse().unwrap_or(0),
+                ingreso: income.round().to_string().parse().unwrap_or(0),
+            },
+        )
+        .collect();
+
+    let content = pages::dashboard::render(
+        &user.name,
+        &project,
+        &categories,
+        &accounts,
+        &budgets,
+        &txs,
+        &by_cat,
+        &trend,
+        ingresos,
+        gastos,
+    );
     Ok(base(
         "Dashboard",
         Shell {
