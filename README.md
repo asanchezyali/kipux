@@ -81,6 +81,16 @@ gated by `login_required!` and redirects to `/login` when logged out.
 - **Accounts** CRUD (`/accounts`) and **Categories** CRUD (`/categories`) with
   delete guards (can't delete something that has movements) — Cuentas in the sidebar.
 
+## Budgets & Dashboard (Fase 3 — complete)
+- **Budgets** (`/budgets`): `spent` is computed live from expense transactions;
+  status per SDD §5.2 — **ok** (<80%), **warning** (80–100% → "Cerca"), **over**
+  (>100% → "Excedido"). Add/remove budgets per category with a period.
+- **Dashboard** (`/`): KPIs (balance, ingresos, gastos, ahorro), the income-vs-expense
+  **bar chart** and the category **donut** are all computed from real transactions;
+  the overspend alert is dynamic (worst over-budget category, or "Todo en orden").
+- **Global view** (`/projects`): aggregate KPIs sum the user's projects
+  (single-currency; FX conversion is deferred).
+
 ## Screens
 - `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
 - `/projects` — global Projects view · `/accounts` · `/categories`
