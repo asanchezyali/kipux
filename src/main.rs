@@ -19,7 +19,8 @@ use anyhow::Context;
 use axum_login::AuthManagerLayerBuilder;
 use sqlx::postgres::PgPoolOptions;
 use tower_sessions::cookie::SameSite;
-use tower_sessions::{Expiry, MemoryStore, SessionManagerLayer};
+use tower_sessions::{Expiry, SessionManagerLayer};
+use tower_sessions_sqlx_store::PostgresStore;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -45,8 +46,13 @@ async fn main() -> anyhow::Result<()> {
 
     auth::ensure_demo_passwords(&pool).await?;
 
-    // Sessions (in-memory for now) + axum-login auth layer.
-    let session_layer = SessionManagerLayer::new(MemoryStore::default())
+    // Postgres-backed sessions (survive restarts) + axum-login auth layer.
+    let session_store = PostgresStore::new(pool.clone());
+    session_store
+        .migrate()
+        .await
+        .context("migrating session store")?;
+    let session_layer = SessionManagerLayer::new(session_store)
         .with_secure(false)
         .with_same_site(SameSite::Lax)
         .with_expiry(Expiry::OnInactivity(time::Duration::days(7)));

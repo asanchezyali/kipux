@@ -640,6 +640,17 @@ pub async fn projects_all(pool: &PgPool, user_id: Uuid) -> Result<Vec<ProjectCar
     .await
 }
 
+/// Currency → COP-per-unit conversion rates (for cross-project aggregates).
+pub async fn fx_rates(
+    pool: &PgPool,
+) -> Result<std::collections::HashMap<String, rust_decimal::Decimal>, sqlx::Error> {
+    let rows: Vec<(String, rust_decimal::Decimal)> =
+        sqlx::query_as("SELECT currency, rate_to_cop FROM fx_rates")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// All people across the account (for member stacks / counts).
 pub async fn all_people(pool: &PgPool) -> Result<Vec<Member>, sqlx::Error> {
     sqlx::query_as::<_, Member>("SELECT id, name, initials, color, role FROM users ORDER BY name")

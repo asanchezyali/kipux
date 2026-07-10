@@ -48,11 +48,23 @@ pub fn render(
     members: &HashMap<Uuid, Vec<Member>>,
     people_count: usize,
     current: Uuid,
+    totals: (Decimal, Decimal, Decimal),
+    base: &str,
 ) -> Markup {
-    let total_net: Decimal = projects.iter().map(|p| p.balance).sum();
-    let total_spent: Decimal = projects.iter().map(|p| p.spent).sum();
-    let total_budget: Decimal = projects.iter().map(|p| p.budget).sum();
+    let (total_net, total_spent, total_budget) = totals;
     let spent_pct = pct_of(total_spent, total_budget);
+    // Show the FX note only when projects actually span multiple currencies.
+    let multi_currency = {
+        let mut cs: Vec<&str> = projects.iter().map(|p| p.currency.as_str()).collect();
+        cs.sort_unstable();
+        cs.dedup();
+        cs.len() > 1
+    };
+    let net_sub = if multi_currency {
+        format!("convertido a {base}")
+    } else {
+        "todos los proyectos".to_string()
+    };
 
     html! {
         div class="screen-enter" style="display:flex;flex-direction:column;gap:var(--gap)" {
@@ -64,11 +76,18 @@ pub fn render(
                 button class="btn btn-white" hx-get="/modals/new-project" hx-target="#modal-root" hx-swap="innerHTML" { "+ Nuevo proyecto" }
             }
 
-            // aggregate KPIs
+            // aggregate KPIs (converted to the base currency)
             div style="display:grid;grid-template-columns:repeat(3,1fr);gap:var(--gap)" {
-                (kpi("Patrimonio total", &fmt_k(total_net), "todos los proyectos", true, &[22.0, 23.0, 24.5, 25.0, 25.8, 26.4], "var(--accent)"))
+                (kpi("Patrimonio total", &fmt_k(total_net), &net_sub, true, &[22.0, 23.0, 24.5, 25.0, 25.8, 26.4], "var(--accent)"))
                 (kpi("Gasto del mes", &fmt(total_spent), &format!("{spent_pct}% del presupuesto"), true, &[8.0, 9.0, 7.5, 8.5, 9.2, 9.0], "var(--c-amber)"))
                 (kpi("Personas", &people_count.to_string(), "en 3 proyectos", true, &[1.0, 2.0, 2.0, 3.0, 3.0, 3.0], "var(--c-violet)"))
+            }
+
+            @if multi_currency {
+                div style="font-size:11px;color:var(--tx-2);margin-top:-6px" {
+                    "Los totales combinan monedas distintas convertidas a " (base)
+                    " con las tasas de "  span class="num" { "fx_rates" } "."
+                }
             }
 
             // project cards

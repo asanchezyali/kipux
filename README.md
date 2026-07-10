@@ -69,8 +69,8 @@ gated by `login_required!` and redirects to `/login` when logged out.
   → accept → joins with the invited role (editor/viewer)
 - **Multi-tenancy**: every query is scoped to the logged-in user's memberships
 - **Demo login:** `valentina@kipux.app` / `finanzas`
-- Sessions use an in-memory store (see Cargo.toml note — no `tower-sessions-sqlx-store`
-  release matches axum-login 0.18's tower-sessions; sessions reset on restart)
+- **Postgres-backed sessions** (`tower-sessions-sqlx-store`, `tower_sessions`
+  schema created on startup) — sessions now survive server restarts.
 
 ## Core financiero (Fase 2 — complete)
 - Quick-add persists **gasto / ingreso / transferencia**; balances are written
@@ -88,8 +88,9 @@ gated by `login_required!` and redirects to `/login` when logged out.
 - **Dashboard** (`/`): KPIs (balance, ingresos, gastos, ahorro), the income-vs-expense
   **bar chart** and the category **donut** are all computed from real transactions;
   the overspend alert is dynamic (worst over-budget category, or "Todo en orden").
-- **Global view** (`/projects`): aggregate KPIs sum the user's projects
-  (single-currency; FX conversion is deferred).
+- **Global view** (`/projects`): aggregate KPIs sum the user's projects,
+  **converting each to the base currency (COP)** via the `fx_rates` table
+  (`domain/fx.rs`); a note appears when projects span multiple currencies.
 
 ## Real-time (Fase 4 — complete)
 A `tokio::broadcast` bus (`src/sse.rs`) carries project-scoped events; `GET /events`
@@ -125,10 +126,12 @@ line items; confirming creates one **expense** transaction per item.
   unset, the app still runs and the Recibos screen shows a "not configured" note.
 - The uploaded image is stored under `uploads/` (gitignored); receipts and their
   items persist in `receipts` / `receipt_items` (migration `0008`).
-- **Editable review**: description + amount per item, add/remove rows, one
-  account + category for the receipt, and a **live item-sum** validated against
-  the parsed total ("✓ Cuadra" / "No coincide"). Receipt-created transactions
-  are tagged `flag='recibo'` and appear live over SSE in open Transactions views.
+- **Editable review**: description, **per-item category** (pre-guessed from the
+  description via keywords), and amount per item; add/remove rows; one account
+  for the receipt; and a **live item-sum** validated against the parsed total
+  ("✓ Cuadra" / "No coincide"). Confirming creates one expense transaction per
+  item with its own category, tagged `flag='recibo'`, appearing live over SSE
+  in open Transactions views.
 
 ## Screens
 - `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
@@ -146,7 +149,7 @@ seeding, write-through balances + cross-project rejection, transfer-not-expense,
 and invite→role.
 
 ## Not yet built (follow-ups)
-Multi-currency `fx_rate_to_base`, category subcategories, email delivery for
-invites, Postgres-backed sessions, Monthly Review modal, voice entry, deploy.
-Receipt items currently share one category/account per receipt (per-item
-categories are a follow-up).
+Category subcategories, email delivery for invites, Monthly Review modal, voice
+entry, live FX-rate refresh (rates are currently a static seed), and deploy.
+Per-project balances still display integer/COP-formatted; only the cross-project
+aggregate is currency-converted.

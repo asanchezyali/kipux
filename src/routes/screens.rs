@@ -193,7 +193,17 @@ pub async fn projects(
     }
     let people = db::all_people(pool).await?;
 
-    let content = pages::projects::render(&all, &members_by_project, people.len(), project.id);
+    // Convert each project to the base currency before aggregating (FX).
+    let rates = db::fx_rates(pool).await.unwrap_or_default();
+    let totals = crate::domain::fx::aggregate(&all, &rates);
+    let content = pages::projects::render(
+        &all,
+        &members_by_project,
+        people.len(),
+        project.id,
+        totals,
+        crate::domain::fx::BASE_CURRENCY,
+    );
     Ok(base(
         "Proyectos",
         Shell {

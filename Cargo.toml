@@ -38,6 +38,6 @@ password-auth = "1.0.0"
 async-trait = "0.1.89"
 time = "0.3.53"
 tower-sessions = "0.14"
-# NOTE: Postgres-backed session store deferred — tower-sessions-sqlx-store has no
-# release matching axum-login 0.18's tower-sessions-core 0.14. Using MemoryStore
-# for now (sessions reset on server restart).
+# Postgres-backed session store (survives restarts). v0.15 depends on
+# tower-sessions-core 0.14, matching axum-login 0.18 — a single core in the tree.
+tower-sessions-sqlx-store = { version = "0.15.0", default-features = false, features = ["postgres"] }

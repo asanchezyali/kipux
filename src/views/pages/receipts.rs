@@ -63,6 +63,14 @@ pub fn review(
 ) -> Markup {
     let expense_cats: Vec<&Category> = categories.iter().filter(|c| c.kind == "expense").collect();
     let total = receipt.total;
+    // Category options injected for the JS "add item" row (label = icon + name).
+    let cats_json = serde_json::to_string(
+        &expense_cats
+            .iter()
+            .map(|c| serde_json::json!({ "k": c.key, "l": format!("{} {}", c.icon, c.name) }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
     html! {
         div class="card screen-enter" style="overflow:hidden" data-total=(total.trunc()) {
             div style="padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px" {
@@ -85,29 +93,29 @@ pub fn review(
                 input type="hidden" name="csrf" value=(csrf);
 
                 div style="padding:18px 20px;display:flex;flex-direction:column;gap:14px" {
-                    // account + category for the whole receipt
-                    div style="display:grid;grid-template-columns:1fr 1fr;gap:14px" {
-                        div style="display:flex;flex-direction:column;gap:7px" {
-                            span class="eyebrow" { "Cuenta" }
-                            select name="account_id" style=(format!("{INPUT};cursor:pointer")) {
-                                @for a in accounts { option value=(a.id.to_string()) { (a.icon) " " (a.name) } }
-                            }
-                        }
-                        div style="display:flex;flex-direction:column;gap:7px" {
-                            span class="eyebrow" { "Categoría" }
-                            select name="cat" style=(format!("{INPUT};cursor:pointer")) {
-                                @for c in &expense_cats { option value=(c.key) { (c.icon) " " (c.name) } }
-                            }
+                    // account for the whole receipt (category is per item)
+                    div style="display:flex;flex-direction:column;gap:7px;max-width:280px" {
+                        span class="eyebrow" { "Cuenta" }
+                        select name="account_id" style=(format!("{INPUT};cursor:pointer")) {
+                            @for a in accounts { option value=(a.id.to_string()) { (a.icon) " " (a.name) } }
                         }
                     }
 
-                    // editable line items
+                    // column headers for the item grid
+                    div style="display:grid;grid-template-columns:1fr 150px 150px 32px;gap:10px;padding:0 2px" {
+                        span class="eyebrow" { "Concepto" }
+                        span class="eyebrow" { "Categoría" }
+                        span class="eyebrow" style="text-align:right" { "Monto" }
+                        span {}
+                    }
+
+                    // editable line items — each with its own category
                     div id="ri-rows" style="display:flex;flex-direction:column;gap:8px" {
                         @if items.is_empty() {
                             div style="font-size:12.5px;color:var(--tx-2)" { "No se detectaron ítems — agrega al menos uno." }
                         }
                         @for (i, it) in items.iter().enumerate() {
-                            (item_row(i, &it.description, it.amount))
+                            (item_row(i, &it.description, it.amount, &expense_cats, &guess_cat(&it.description, &expense_cats)))
                         }
                     }
 
@@ -129,16 +137,26 @@ pub fn review(
                 }
             }
         }
+        script { "window.__riCats=" (maud::PreEscaped(cats_json)) ";" }
         (sum_script())
     }
 }
 
-/// One editable item row. `i` is a per-render index used to pair desc/amount on
-/// submit (the confirm handler scans `desc_*` / `amount_*` keys).
-fn item_row(i: usize, desc: &str, amount: rust_decimal::Decimal) -> Markup {
+/// One editable item row: concept · category · amount · remove. `i` is a
+/// per-render index used to pair `desc_*` / `cat_*` / `amount_*` on submit.
+fn item_row(
+    i: usize,
+    desc: &str,
+    amount: rust_decimal::Decimal,
+    cats: &[&Category],
+    selected: &str,
+) -> Markup {
     html! {
-        div class="ri-row" style="display:grid;grid-template-columns:1fr 150px 32px;gap:10px;align-items:center" {
+        div class="ri-row" style="display:grid;grid-template-columns:1fr 150px 150px 32px;gap:10px;align-items:center" {
             input name=(format!("desc_{i}")) value=(desc) placeholder="Concepto" style=(INPUT);
+            select name=(format!("cat_{i}")) style=(format!("{INPUT};cursor:pointer")) {
+                @for c in cats { option value=(c.key) selected[c.key == selected] { (c.icon) " " (c.name) } }
+            }
             div style="display:flex;align-items:center;gap:6px;background:var(--surface-0);border:1px solid var(--line);border-radius:9px;padding:0 10px" {
                 span class="num" style="color:var(--tx-3);font-size:13px" { "$" }
                 input class="ri-amount num" name=(format!("amount_{i}")) value=(amount.trunc().to_string())
@@ -149,6 +167,76 @@ fn item_row(i: usize, desc: &str, amount: rust_decimal::Decimal) -> Markup {
                 onclick="this.closest('.ri-row').remove(); window.__riSum && window.__riSum()" { "✕" }
         }
     }
+}
+
+/// Pre-select a plausible category for a line item from its description. Matches
+/// common Spanish keywords to a category key, but only returns keys that exist
+/// in this project (falls back to the first expense category).
+fn guess_cat(desc: &str, cats: &[&Category]) -> String {
+    let d = desc.to_lowercase();
+    const RULES: &[(&str, &[&str])] = &[
+        (
+            "mercado",
+            &[
+                "leche", "pan", "huevo", "fruta", "verdura", "arroz", "café", "cafe", "manzana",
+                "yogur", "queso", "carne", "pollo", "snack", "mercado", "aceite", "azúcar",
+            ],
+        ),
+        (
+            "restaurant",
+            &[
+                "almuerzo",
+                "cena",
+                "restaurante",
+                "comida",
+                "pizza",
+                "hamburguesa",
+                "menú",
+                "menu",
+            ],
+        ),
+        (
+            "transporte",
+            &[
+                "taxi",
+                "uber",
+                "gasolina",
+                "combustible",
+                "bus",
+                "peaje",
+                "parqueadero",
+                "pasaje",
+            ],
+        ),
+        (
+            "salud",
+            &[
+                "farmacia",
+                "medicamento",
+                "droga",
+                "medicina",
+                "eps",
+                "consulta",
+            ],
+        ),
+        (
+            "servicios",
+            &[
+                "luz", "agua", "internet", "celular", "factura", "energía", "gas",
+            ],
+        ),
+        (
+            "ocio",
+            &["cine", "netflix", "juego", "bar", "cerveza", "concierto"],
+        ),
+    ];
+    let has = |key: &str| cats.iter().any(|c| c.key == key);
+    for (key, words) in RULES {
+        if has(key) && words.iter().any(|w| d.contains(w)) {
+            return (*key).to_string();
+        }
+    }
+    cats.first().map(|c| c.key.clone()).unwrap_or_default()
 }
 
 /// Success fragment shown after confirm.
@@ -200,15 +288,23 @@ const SUM_JS: &str = r#"
     }
   };
   var n = host.querySelectorAll('.ri-row').length;
+  var inputCss = 'background:var(--surface-0);color:var(--tx-0);border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px;font-family:var(--font-ui);outline:none;width:100%';
+  function catOptions() {
+    return (window.__riCats || []).map(function (c) {
+      var t = document.createElement('div'); t.textContent = c.l; // escape label
+      return '<option value="' + c.k + '">' + t.innerHTML + '</option>';
+    }).join('');
+  }
   window.__riAdd = function () {
     var rows = document.getElementById('ri-rows');
     if (!rows) return;
     var i = n++;
     var row = document.createElement('div');
     row.className = 'ri-row';
-    row.style.cssText = 'display:grid;grid-template-columns:1fr 150px 32px;gap:10px;align-items:center';
+    row.style.cssText = 'display:grid;grid-template-columns:1fr 150px 150px 32px;gap:10px;align-items:center';
     row.innerHTML =
-      '<input name="desc_' + i + '" placeholder="Concepto" style="background:var(--surface-0);color:var(--tx-0);border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:13px;font-family:var(--font-ui);outline:none;width:100%">' +
+      '<input name="desc_' + i + '" placeholder="Concepto" style="' + inputCss + '">' +
+      '<select name="cat_' + i + '" style="' + inputCss + ';cursor:pointer">' + catOptions() + '</select>' +
       '<div style="display:flex;align-items:center;gap:6px;background:var(--surface-0);border:1px solid var(--line);border-radius:9px;padding:0 10px"><span class="num" style="color:var(--tx-3);font-size:13px">$</span>' +
       '<input class="ri-amount num" name="amount_' + i + '" value="0" inputmode="numeric" oninput="window.__riSum && window.__riSum()" style="border:none;background:transparent;font-size:13px;font-weight:600;padding:9px 0;color:var(--tx-0);outline:none;width:100%;font-family:var(--font-num)"></div>' +
       '<button type="button" class="btn btn-icon btn-ghost" title="Quitar" onclick="this.closest(\'.ri-row\').remove(); window.__riSum && window.__riSum()">✕</button>';

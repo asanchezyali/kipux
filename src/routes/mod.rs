@@ -17,12 +17,12 @@ use axum_login::{login_required, AuthManagerLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
-use tower_sessions::MemoryStore;
+use tower_sessions_sqlx_store::PostgresStore;
 
 use crate::auth::Backend;
 use crate::state::AppState;
 
-pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore>) -> Router {
+pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, PostgresStore>) -> Router {
     // During development, tell browsers to revalidate assets on every load so a
     // stale cached app.js/app.css can't linger after a change.
     let assets = Router::new()

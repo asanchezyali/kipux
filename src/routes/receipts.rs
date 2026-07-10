@@ -201,13 +201,25 @@ pub async fn confirm(
     else {
         return panel_error("Selecciona una cuenta.").into_response();
     };
-    let cat = form.get("cat").map(String::as_str).unwrap_or("").trim();
-    if cat.is_empty() {
-        return panel_error("Selecciona una categoría.").into_response();
-    }
 
-    // Collect (desc, amount) pairs by scanning desc_* / amount_* keys.
-    let mut items: Vec<(String, Decimal)> = Vec::new();
+    // Valid expense category keys (per-item `cat_*` must be one of these; a bad
+    // or missing value falls back to the first, avoiding an FK violation).
+    let categories = db::categories(pool, project.id).await.unwrap_or_default();
+    let expense_keys: std::collections::HashSet<&str> = categories
+        .iter()
+        .filter(|c| c.kind == "expense")
+        .map(|c| c.key.as_str())
+        .collect();
+    let Some(fallback_cat) = categories
+        .iter()
+        .find(|c| c.kind == "expense")
+        .map(|c| c.key.clone())
+    else {
+        return panel_error("El proyecto no tiene categorías de gasto.").into_response();
+    };
+
+    // Collect (desc, cat, amount) triples by scanning desc_* / cat_* / amount_*.
+    let mut items: Vec<(String, String, Decimal)> = Vec::new();
     for (k, v) in &form {
         let Some(suffix) = k.strip_prefix("desc_") else {
             continue;
@@ -220,7 +232,11 @@ pub async fn confirm(
         if desc.is_empty() || amount.is_zero() {
             continue;
         }
-        items.push((desc.to_string(), amount));
+        let cat = match form.get(&format!("cat_{suffix}")).map(String::as_str) {
+            Some(c) if expense_keys.contains(c) => c.to_string(),
+            _ => fallback_cat.clone(),
+        };
+        items.push((desc.to_string(), cat, amount));
     }
 
     if items.is_empty() {
@@ -230,7 +246,7 @@ pub async fn confirm(
     // Create one expense transaction per item (flag='recibo'), write-through.
     let mut created = 0usize;
     let mut total = Decimal::ZERO;
-    for (desc, amount) in &items {
+    for (desc, cat, amount) in &items {
         match db::create_transaction(
             pool,
             project.id,
