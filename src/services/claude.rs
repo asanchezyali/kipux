@@ -194,34 +194,20 @@ impl RawReceipt {
     }
 }
 
-/// Parse a money string the model was asked to emit as a plain number with no
-/// thousands separators (e.g. "184300" or "12.50"). Keeps only digits and a
-/// single decimal point. Assumes integer-peso amounts elsewhere (es-CO), so a
-/// bare integer parses exactly.
+/// Parse a receipt money value to an integer `Decimal`. kipux is COP-integer
+/// throughout (see `money::fmt` and the quick-add parser), so any '.'/',' are
+/// thousands separators, not decimals — we keep digits only. "7.600" → 7600,
+/// "$53.000" → 53000.
 fn parse_money(s: &str) -> Decimal {
-    let mut seen_dot = false;
-    let cleaned: String = s
-        .chars()
-        .filter(|c| {
-            if c.is_ascii_digit() {
-                true
-            } else if *c == '.' && !seen_dot {
-                seen_dot = true;
-                true
-            } else {
-                false
-            }
-        })
-        .collect();
-    cleaned.parse::<Decimal>().unwrap_or(Decimal::ZERO)
+    let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    digits.parse::<Decimal>().unwrap_or(Decimal::ZERO)
 }
 
 const PROMPT: &str = "Extract the line items from this receipt photo. \
-Return every money value as a plain number string with NO thousands separators \
-and NO currency symbol; use a dot only for a decimal part (e.g. \"184300\" or \
-\"12.50\"). `qty` is the item count (default \"1\"). `total` per item is the line \
-total (qty × unit price). Set the top-level `total` to the receipt's grand total. \
-If a field is unreadable, use an empty string. Do not invent items.";
+`qty` is the item count (default \"1\"). `total` per item is that line's total \
+price (quantity × unit price), copied exactly as printed. Set the top-level \
+`total` to the receipt's grand total, copied exactly as printed. If a field is \
+unreadable, use an empty string. Do not invent items.";
 
 /// Strict JSON schema for `output_config.format` (money as strings so we keep
 /// `Decimal` at the edge — never `f64`).
