@@ -7,8 +7,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::domain::models::{
-    Account, Budget, Category, Investment, Member, Project, ProjectCard, Tx,
+    Account, Budget, Category, Investment, Member, Project, ProjectCard, Receipt, ReceiptItem, Tx,
 };
+use crate::services::claude::ParsedReceipt;
 
 /// Invite lookup result (with computed expiry/accepted flags).
 #[derive(sqlx::FromRow)]
@@ -506,12 +507,13 @@ pub async fn create_transaction(
     account_id: Uuid,
     amount: rust_decimal::Decimal,
     kind: &str,
+    flag: Option<&str>,
 ) -> Result<bool, sqlx::Error> {
     let mut txn = pool.begin().await?;
 
     let res = sqlx::query(
-        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, kind, occurred_at, occurred_label, sort)
-         SELECT $1, $2, $3, a.id, $5, $6, $7, now(),
+        "INSERT INTO transactions (project_id, cat, descr, account_id, who, amount, kind, flag, occurred_at, occurred_label, sort)
+         SELECT $1, $2, $3, a.id, $5, $6, $7, $8, now(),
                 'Hoy, ' || to_char(now() AT TIME ZONE 'America/Bogota', 'HH24:MI'), 0
          FROM accounts a
          WHERE a.id = $4 AND a.project_id = $1",
@@ -523,6 +525,7 @@ pub async fn create_transaction(
     .bind(user_id)
     .bind(amount)
     .bind(kind)
+    .bind(flag)
     .execute(&mut *txn)
     .await?;
 
@@ -642,6 +645,98 @@ pub async fn all_people(pool: &PgPool) -> Result<Vec<Member>, sqlx::Error> {
     sqlx::query_as::<_, Member>("SELECT id, name, initials, color, role FROM users ORDER BY name")
         .fetch_all(pool)
         .await
+}
+
+/// Persist a parsed receipt and its line items (one transaction). Returns the
+/// new receipt id. `image_path` is the on-disk location of the uploaded photo.
+pub async fn create_receipt(
+    pool: &PgPool,
+    project_id: Uuid,
+    uploaded_by: Uuid,
+    image_path: &str,
+    parsed: &ParsedReceipt,
+) -> Result<Uuid, sqlx::Error> {
+    let mut txn = pool.begin().await?;
+
+    let merchant = (!parsed.merchant.is_empty()).then_some(parsed.merchant.as_str());
+    let label = (!parsed.date.is_empty()).then_some(parsed.date.as_str());
+    let currency = (!parsed.currency.is_empty()).then_some(parsed.currency.as_str());
+
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO receipts (project_id, uploaded_by, image_path, merchant, occurred_label, currency, total, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'parsed') RETURNING id",
+    )
+    .bind(project_id)
+    .bind(uploaded_by)
+    .bind(image_path)
+    .bind(merchant)
+    .bind(label)
+    .bind(currency)
+    .bind(parsed.total)
+    .fetch_one(&mut *txn)
+    .await?;
+
+    for (i, item) in parsed.items.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO receipt_items (receipt_id, description, qty, amount, sort) VALUES ($1,$2,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(&item.description)
+        .bind(item.qty)
+        .bind(item.amount)
+        .bind(i as i32)
+        .execute(&mut *txn)
+        .await?;
+    }
+
+    txn.commit().await?;
+    Ok(id)
+}
+
+/// A receipt scoped to its project (for the review/confirm screens).
+pub async fn receipt_by_id(
+    pool: &PgPool,
+    project_id: Uuid,
+    id: Uuid,
+) -> Result<Option<Receipt>, sqlx::Error> {
+    sqlx::query_as::<_, Receipt>(
+        "SELECT id, merchant, occurred_label, currency, total, status
+         FROM receipts WHERE id = $1 AND project_id = $2",
+    )
+    .bind(id)
+    .bind(project_id)
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn receipt_items(
+    pool: &PgPool,
+    receipt_id: Uuid,
+) -> Result<Vec<ReceiptItem>, sqlx::Error> {
+    sqlx::query_as::<_, ReceiptItem>(
+        "SELECT id, description, qty, amount FROM receipt_items WHERE receipt_id = $1 ORDER BY sort",
+    )
+    .bind(receipt_id)
+    .fetch_all(pool)
+    .await
+}
+
+/// Mark a receipt confirmed (idempotent guard: only from 'parsed'). Returns
+/// false if it was already confirmed or does not belong to the project.
+pub async fn mark_receipt_confirmed(
+    pool: &PgPool,
+    project_id: Uuid,
+    id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
+        "UPDATE receipts SET status = 'confirmed'
+         WHERE id = $1 AND project_id = $2 AND status = 'parsed'",
+    )
+    .bind(id)
+    .bind(project_id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected() > 0)
 }
 
 pub async fn investments(pool: &PgPool, project_id: Uuid) -> Result<Vec<Investment>, sqlx::Error> {

@@ -8,6 +8,7 @@ mod db;
 mod domain;
 mod error;
 mod routes;
+mod services;
 mod sse;
 mod state;
 #[cfg(test)]
@@ -53,7 +54,15 @@ async fn main() -> anyhow::Result<()> {
     let auth_layer = AuthManagerLayerBuilder::new(backend, session_layer).build();
 
     let (events, _rx) = tokio::sync::broadcast::channel(256);
-    let app = routes::router(state::AppState { pool, events }, auth_layer);
+    let claude = services::claude::Client::from_env();
+    let app = routes::router(
+        state::AppState {
+            pool,
+            events,
+            claude,
+        },
+        auth_layer,
+    );
 
     let port: u16 = std::env::var("PORT")
         .ok()

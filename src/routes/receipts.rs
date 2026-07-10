@@ -1,0 +1,335 @@
+//! Recibos por foto (SDD §14 Fase 6). Upload a photo → Claude vision parses it
+//! → review/edit items → confirm creates one expense transaction per item.
+
+use std::collections::HashMap;
+
+use axum::extract::{Multipart, Path, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::Form;
+use maud::Markup;
+use rust_decimal::Decimal;
+use tower_sessions::Session;
+use uuid::Uuid;
+
+use crate::access::{require_member, resolve_project};
+use crate::auth::AuthSession;
+use crate::db;
+use crate::domain::models::{Account, Category, Project};
+use crate::error::AppError;
+use crate::routes::auth::csrf_token;
+use crate::sse::{self, Event};
+use crate::state::AppState;
+use crate::views::layout::{base, Shell};
+use crate::views::pages;
+
+const UPLOAD_DIR: &str = "uploads";
+const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
+
+/// GET /receipts — full page with the upload dropzone and empty review panel.
+pub async fn page(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+) -> Result<Markup, AppError> {
+    let user = auth
+        .user
+        .ok_or_else(|| anyhow::anyhow!("unauthenticated"))?;
+    let pool = &state.pool;
+    let project = resolve_project(&session, pool, user.id).await?;
+    require_member(pool, project.id, user.id, "viewer").await?;
+    let members = db::members(pool, project.id).await?;
+    let projects = db::projects_all(pool, user.id).await?;
+
+    let content = pages::receipts::page(&project.name, state.claude.is_configured());
+    Ok(base(
+        "Recibos",
+        Shell {
+            project: &project,
+            members: &members,
+            projects: &projects,
+            user_name: &user.name,
+            active: "receipts",
+        },
+        content,
+    ))
+}
+
+/// A small error fragment swapped into `#receipt-panel`.
+fn panel_error(msg: &str) -> Markup {
+    maud::html! {
+        div class="card" style="padding:16px 18px;border:1px solid color-mix(in oklab, var(--neg) 32%, var(--line));color:var(--neg);font-size:13px" {
+            (msg)
+        }
+    }
+}
+
+/// POST /receipts — multipart photo → Claude parse → review fragment.
+pub async fn upload(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Response {
+    let Some(user) = auth.user else {
+        return Redirect::to("/login").into_response();
+    };
+    let pool = &state.pool;
+    let project = match resolve_project(&session, pool, user.id).await {
+        Ok(p) => p,
+        Err(_) => return panel_error("No se pudo resolver el proyecto.").into_response(),
+    };
+    if require_member(pool, project.id, user.id, "editor")
+        .await
+        .is_err()
+    {
+        return panel_error("Necesitas permiso de editor para registrar recibos.").into_response();
+    }
+    if !state.claude.is_configured() {
+        return panel_error("El escaneo de recibos no está configurado (falta ANTHROPIC_API_KEY).")
+            .into_response();
+    }
+
+    // Pull the first file field.
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut declared_type: Option<String> = None;
+    loop {
+        match multipart.next_field().await {
+            Ok(Some(field)) => {
+                if field.name() != Some("photo") {
+                    continue;
+                }
+                declared_type = field.content_type().map(|s| s.to_string());
+                match field.bytes().await {
+                    Ok(b) => bytes = b.to_vec(),
+                    Err(_) => return panel_error("No se pudo leer la imagen.").into_response(),
+                }
+                break;
+            }
+            Ok(None) => break,
+            Err(_) => return panel_error("Formulario inválido.").into_response(),
+        }
+    }
+
+    if bytes.is_empty() {
+        return panel_error("Selecciona una foto del recibo.").into_response();
+    }
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return panel_error("La imagen es demasiado grande (máx. 10 MB).").into_response();
+    }
+    let Some(media_type) = detect_media_type(&bytes, declared_type.as_deref()) else {
+        return panel_error("Formato no soportado. Usa JPG, PNG, WebP o GIF.").into_response();
+    };
+
+    let parsed = match state.claude.parse_receipt(&bytes, media_type).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!("receipt parse failed: {e:?}");
+            return panel_error("No pudimos leer el recibo. Intenta con una foto más nítida.")
+                .into_response();
+        }
+    };
+
+    // Persist the image to disk (best-effort) and the parsed receipt to the DB.
+    let receipt_id = Uuid::new_v4();
+    let ext = ext_for(media_type);
+    let path = format!("{UPLOAD_DIR}/{receipt_id}.{ext}");
+    if let Err(e) = tokio::fs::create_dir_all(UPLOAD_DIR).await {
+        tracing::error!("mkdir {UPLOAD_DIR}: {e:?}");
+    }
+    if let Err(e) = tokio::fs::write(&path, &bytes).await {
+        tracing::error!("writing {path}: {e:?}");
+    }
+
+    let stored_id = match db::create_receipt(pool, project.id, user.id, &path, &parsed).await {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::error!("storing receipt: {e:?}");
+            return panel_error("No se pudo guardar el recibo.").into_response();
+        }
+    };
+
+    let receipt = match db::receipt_by_id(pool, project.id, stored_id).await {
+        Ok(Some(r)) => r,
+        _ => return panel_error("No se pudo cargar el recibo.").into_response(),
+    };
+    let items = db::receipt_items(pool, stored_id).await.unwrap_or_default();
+    let categories = db::categories(pool, project.id).await.unwrap_or_default();
+    let accounts = db::accounts(pool, project.id).await.unwrap_or_default();
+    let token = csrf_token(&session).await;
+
+    pages::receipts::review(&token, &receipt, &items, &categories, &accounts).into_response()
+}
+
+/// POST /receipts/{id}/confirm — create one expense transaction per edited item.
+pub async fn confirm(
+    session: Session,
+    auth: AuthSession,
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    let Some(user) = auth.user else {
+        return Redirect::to("/login").into_response();
+    };
+    let pool = &state.pool;
+    let project = match resolve_project(&session, pool, user.id).await {
+        Ok(p) => p,
+        Err(_) => return panel_error("No se pudo resolver el proyecto.").into_response(),
+    };
+    if require_member(pool, project.id, user.id, "editor")
+        .await
+        .is_err()
+    {
+        return panel_error("Necesitas permiso de editor.").into_response();
+    }
+
+    let token = csrf_token(&session).await;
+    if form.get("csrf").map(String::as_str) != Some(token.as_str()) {
+        return panel_error("Tu sesión expiró, intenta de nuevo.").into_response();
+    }
+
+    // Receipt must exist in this project and still be pending.
+    match db::receipt_by_id(pool, project.id, id).await {
+        Ok(Some(r)) if r.status == "parsed" => {}
+        Ok(Some(_)) => return panel_error("Este recibo ya fue confirmado.").into_response(),
+        _ => return panel_error("Recibo no encontrado.").into_response(),
+    }
+
+    let Some(account_id) = form
+        .get("account_id")
+        .and_then(|s| Uuid::parse_str(s.trim()).ok())
+    else {
+        return panel_error("Selecciona una cuenta.").into_response();
+    };
+    let cat = form.get("cat").map(String::as_str).unwrap_or("").trim();
+    if cat.is_empty() {
+        return panel_error("Selecciona una categoría.").into_response();
+    }
+
+    // Collect (desc, amount) pairs by scanning desc_* / amount_* keys.
+    let mut items: Vec<(String, Decimal)> = Vec::new();
+    for (k, v) in &form {
+        let Some(suffix) = k.strip_prefix("desc_") else {
+            continue;
+        };
+        let desc = v.trim();
+        let amount = form
+            .get(&format!("amount_{suffix}"))
+            .map(|s| parse_amount(s))
+            .unwrap_or(Decimal::ZERO);
+        if desc.is_empty() || amount.is_zero() {
+            continue;
+        }
+        items.push((desc.to_string(), amount));
+    }
+
+    if items.is_empty() {
+        return panel_error("Agrega al menos un ítem con concepto y monto.").into_response();
+    }
+
+    // Create one expense transaction per item (flag='recibo'), write-through.
+    let mut created = 0usize;
+    let mut total = Decimal::ZERO;
+    for (desc, amount) in &items {
+        match db::create_transaction(
+            pool,
+            project.id,
+            user.id,
+            cat,
+            desc,
+            account_id,
+            -*amount, // expense → negative
+            "expense",
+            Some("recibo"),
+        )
+        .await
+        {
+            Ok(true) => {
+                created += 1;
+                total += *amount;
+            }
+            Ok(false) => return panel_error("La cuenta no pertenece al proyecto.").into_response(),
+            Err(e) => {
+                tracing::error!("creating receipt tx: {e:?}");
+                return panel_error("No se pudo registrar una transacción.").into_response();
+            }
+        }
+    }
+
+    let _ = db::mark_receipt_confirmed(pool, project.id, id).await;
+
+    // Live-update any open Transactions view (SSE tx-added per new row).
+    emit_receipt_rows(&state, &project, created).await;
+
+    pages::receipts::confirmed(created, total).into_response()
+}
+
+/// Broadcast the freshly-created rows so open sessions update without a refresh.
+async fn emit_receipt_rows(state: &AppState, project: &Project, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let pool = &state.pool;
+    let categories: Vec<Category> = db::categories(pool, project.id).await.unwrap_or_default();
+    let accounts: Vec<Account> = db::accounts(pool, project.id).await.unwrap_or_default();
+    let members = db::members(pool, project.id).await.unwrap_or_default();
+    let Ok(mut rows) = db::recent_transactions(pool, project.id, count as i64).await else {
+        return;
+    };
+    rows.reverse(); // oldest first → afterbegin prepend leaves newest on top
+    for t in &rows {
+        let row = pages::transactions::row_from(t, &categories, &accounts, &members).into_string();
+        sse::publish(
+            &state.events,
+            Event {
+                project_id: project.id,
+                name: "tx-added",
+                data: row,
+            },
+        );
+    }
+}
+
+/// Parse a COP amount string ("184.300", "$1.650.000") into an integer Decimal.
+fn parse_amount(s: &str) -> Decimal {
+    let digits: String = s.chars().filter(|c| c.is_ascii_digit()).collect();
+    digits
+        .parse::<i64>()
+        .map(Decimal::from)
+        .unwrap_or(Decimal::ZERO)
+}
+
+/// Resolve the image media type from magic bytes, falling back to the declared
+/// multipart content type. Only the four types Claude vision accepts.
+fn detect_media_type(bytes: &[u8], declared: Option<&str>) -> Option<&'static str> {
+    if bytes.len() >= 4 {
+        if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            return Some("image/jpeg");
+        }
+        if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+            return Some("image/png");
+        }
+        if bytes.starts_with(b"GIF8") {
+            return Some("image/gif");
+        }
+        if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            return Some("image/webp");
+        }
+    }
+    match declared {
+        Some(t) if t.contains("jpeg") || t.contains("jpg") => Some("image/jpeg"),
+        Some(t) if t.contains("png") => Some("image/png"),
+        Some(t) if t.contains("webp") => Some("image/webp"),
+        Some(t) if t.contains("gif") => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn ext_for(media_type: &str) -> &'static str {
+    match media_type {
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => "jpg",
+    }
+}

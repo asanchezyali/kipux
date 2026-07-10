@@ -112,9 +112,27 @@ streams them as SSE, filtered to the viewer's active project (membership-checked
   the queue on `online`/`load`, re-POSTing each so it syncs when the connection returns.
 - Responsive: the sidebar collapses under 860px.
 
+## Recibos por foto (Fase 6 — complete)
+Upload a receipt photo (`/receipts`) and Claude vision parses it into editable
+line items; confirming creates one **expense** transaction per item.
+
+- **Claude Messages API** over raw `reqwest` (no official Rust SDK) —
+  `src/services/claude.rs`. Model `claude-haiku-4-5` (fast multimodal); the
+  base64 image is sent with a strict `output_config.format` JSON schema so the
+  reply is guaranteed valid JSON (money as strings → `Decimal` at the edge).
+- **`ANTHROPIC_API_KEY`** lives only in the gitignored `.env` (see
+  `.env.example`); it is never committed, logged, or sent to the browser. When
+  unset, the app still runs and the Recibos screen shows a "not configured" note.
+- The uploaded image is stored under `uploads/` (gitignored); receipts and their
+  items persist in `receipts` / `receipt_items` (migration `0008`).
+- **Editable review**: description + amount per item, add/remove rows, one
+  account + category for the receipt, and a **live item-sum** validated against
+  the parsed total ("✓ Cuadra" / "No coincide"). Receipt-created transactions
+  are tagged `flag='recibo'` and appear live over SSE in open Transactions views.
+
 ## Screens
 - `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
-- `/projects` — global Projects view · `/accounts` · `/categories`
+- `/projects` — global Projects view · `/accounts` · `/categories` · `/receipts`
 
 The project switcher ("Hogar ▾") opens a popover; "+ Invitar" opens the invite modal.
 
@@ -129,5 +147,6 @@ and invite→role.
 
 ## Not yet built (follow-ups)
 Multi-currency `fx_rate_to_base`, category subcategories, email delivery for
-invites, Postgres-backed sessions, Monthly Review modal, mobile view, SSE, PWA,
-deploy. (Fases 3+.)
+invites, Postgres-backed sessions, Monthly Review modal, voice entry, deploy.
+Receipt items currently share one category/account per receipt (per-item
+categories are a follow-up).

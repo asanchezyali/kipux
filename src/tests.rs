@@ -200,7 +200,8 @@ async fn transaction_writes_through_to_balances(pool: PgPool) {
         "Sueldo",
         acc,
         Decimal::from(1000),
-        "income"
+        "income",
+        None
     )
     .await
     .unwrap());
@@ -222,7 +223,8 @@ async fn transaction_writes_through_to_balances(pool: PgPool) {
         "x",
         other_acc,
         Decimal::from(5),
-        "income"
+        "income",
+        None
     )
     .await
     .unwrap());

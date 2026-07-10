@@ -79,6 +79,24 @@ pub struct ProjectCard {
 }
 
 #[derive(FromRow, Clone, Debug)]
+pub struct Receipt {
+    pub id: Uuid,
+    pub merchant: Option<String>,
+    pub occurred_label: Option<String>,
+    pub currency: Option<String>,
+    pub total: Decimal,
+    pub status: String,
+}
+
+#[derive(FromRow, Clone, Debug)]
+pub struct ReceiptItem {
+    pub id: Uuid,
+    pub description: String,
+    pub qty: Decimal,
+    pub amount: Decimal,
+}
+
+#[derive(FromRow, Clone, Debug)]
 pub struct Investment {
     pub id: Uuid,
     pub name: String,

@@ -198,7 +198,7 @@ pub async fn create(
     };
 
     match db::create_transaction(
-        pool, project.id, user.id, &cat, &descr, account_id, signed, tx_kind,
+        pool, project.id, user.id, &cat, &descr, account_id, signed, tx_kind, None,
     )
     .await
     {

@@ -5,9 +5,11 @@ pub mod invites;
 pub mod manage;
 pub mod modals;
 pub mod projects;
+pub mod receipts;
 pub mod screens;
 pub mod tx;
 
+use axum::extract::DefaultBodyLimit;
 use axum::http::{header, HeaderValue};
 use axum::routing::{get, post};
 use axum::Router;
@@ -52,6 +54,9 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
             get(manage::categories).post(manage::create_category),
         )
         .route("/categories/{key}/delete", post(manage::delete_category))
+        .route("/receipts", get(receipts::page).post(receipts::upload))
+        .route("/receipts/{id}/confirm", post(receipts::confirm))
+        .layer(DefaultBodyLimit::max(10 * 1024 * 1024))
         .route("/modals/quick-add", get(modals::quick_add))
         .route("/modals/new-project", get(modals::new_project))
         .route("/modals/invite", get(invites::modal))

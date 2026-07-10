@@ -29,7 +29,7 @@ pub fn quick_add(
                     span style="font-size:16px;font-weight:600" { "Nueva transacción" }
                     div style="display:flex;gap:8px;align-items:center" {
                         button type="button" class="btn btn-ghost" style="font-size:12px;padding:7px 11px" { "🎙 Voz" }
-                        button type="button" class="btn btn-ghost" style="font-size:12px;padding:7px 11px" { "📸 Recibo" }
+                        a href="/receipts" class="btn btn-ghost" style="font-size:12px;padding:7px 11px" { "📸 Recibo" }
                         button type="button" onclick="this.closest('[data-modal]').remove()" class="btn btn-icon btn-ghost" { "✕" }
                     }
                 }

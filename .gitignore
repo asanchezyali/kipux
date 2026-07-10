@@ -8,3 +8,4 @@ Secrets.toml
 .DS_Store
 /tailwindcss
 .claude/
+/uploads/
