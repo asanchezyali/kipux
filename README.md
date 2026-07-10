@@ -102,6 +102,16 @@ streams them as SSE, filtered to the viewer's active project (membership-checked
 - Verified: with two sessions open, a transaction created in one appears live in the
   other, and the overspend toast arrives over SSE.
 
+## PWA & Offline (Fase 5 — complete)
+- `manifest.json` (name, standalone, 192/512 icons, theme color) + `apple-touch-icon`,
+  served with the service worker at root scope (`/sw.js`, `/manifest.json`) → installable.
+- **Service worker** (`assets/sw.js`): precaches the shell + assets, network-first for
+  navigations (offline falls back to cache), cache-first for assets.
+- **Offline transaction queue**: when `POST /transactions` fails offline, the SW stores
+  the request in IndexedDB and confirms "Guardado sin conexión". `assets/pwa.js` drains
+  the queue on `online`/`load`, re-POSTing each so it syncs when the connection returns.
+- Responsive: the sidebar collapses under 860px.
+
 ## Screens
 - `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
 - `/projects` — global Projects view · `/accounts` · `/categories`
