@@ -12,7 +12,7 @@ use axum::http::{header, HeaderValue};
 use axum::routing::{get, post};
 use axum::Router;
 use axum_login::{login_required, AuthManagerLayer};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
 use tower_sessions::MemoryStore;
@@ -66,6 +66,9 @@ pub fn router(state: AppState, auth_layer: AuthManagerLayer<Backend, MemoryStore
         .route("/login", get(auth::login_form).post(auth::login))
         .route("/signup", get(auth::signup_form).post(auth::signup))
         .route("/logout", get(auth::logout))
+        // PWA files served at root scope (public).
+        .route_service("/sw.js", ServeFile::new("assets/sw.js"))
+        .route_service("/manifest.json", ServeFile::new("assets/manifest.json"))
         .merge(assets)
         .layer(auth_layer)
         .layer(TraceLayer::new_for_http())
