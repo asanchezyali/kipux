@@ -91,6 +91,17 @@ gated by `login_required!` and redirects to `/login` when logged out.
 - **Global view** (`/projects`): aggregate KPIs sum the user's projects
   (single-currency; FX conversion is deferred).
 
+## Real-time (Fase 4 — complete)
+A `tokio::broadcast` bus (`src/sse.rs`) carries project-scoped events; `GET /events`
+streams them as SSE, filtered to the viewer's active project (membership-checked).
+
+- On a new transaction, the server renders the row and publishes `tx-added`;
+  htmx (`htmx-ext-sse`) prepends it into `#tx-rows` in every open session — no refresh.
+- If the transaction pushes a budget over 100%, a `budget-alert` toast is pushed
+  into `#toast-root`.
+- Verified: with two sessions open, a transaction created in one appears live in the
+  other, and the overspend toast arrives over SSE.
+
 ## Screens
 - `/` — Dashboard · `/transactions` · `/budgets` · `/investments`
 - `/projects` — global Projects view · `/accounts` · `/categories`
